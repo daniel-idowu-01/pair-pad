@@ -1,69 +1,126 @@
-import Image from "next/image";
+"use client";
+
+import { useState } from "react";
+import Editor from "@monaco-editor/react";
 import styles from "./page.module.css";
 
+type Language = "javascript" | "python";
+
+const DEFAULT_CODE: Record<Language, string> = {
+  javascript: `console.log("Hello from JavaScript!");`,
+  python: `print("Hello from Python!")`,
+};
+
+type ExecuteResponse = {
+  stdout: string;
+  stderr: string;
+  exitCode: number | null;
+  signal: string | null;
+  timedOut: boolean;
+};
+
 export default function Home() {
+  const [language, setLanguage] = useState<Language>("javascript");
+  const [code, setCode] = useState(DEFAULT_CODE.javascript);
+  const [running, setRunning] = useState(false);
+  const [result, setResult] = useState<ExecuteResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  function handleLanguageChange(next: Language) {
+    setLanguage(next);
+    setCode(DEFAULT_CODE[next]);
+    setResult(null);
+    setError(null);
+  }
+
+  async function handleRun() {
+    setRunning(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/execute", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code, language }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? `Request failed with status ${res.status}`);
+        setResult(null);
+      } else {
+        setResult(data);
+      }
+    } catch {
+      setError("Could not reach the execution service.");
+      setResult(null);
+    } finally {
+      setRunning(false);
+    }
+  }
+
   return (
-    <div className={styles.page}>
-      <main className={styles.main}>
-        <Image
-          className={styles.logo}
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className={styles.intro}>
-          <h1>
-            To get started, edit the{" "}
-            <code className={styles.code}>page.tsx</code> file.
-          </h1>
-          <p>
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className={styles.ctas}>
-          <a
-            className={styles.primary}
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+    <div className={styles.container}>
+      <header className={styles.header}>
+        <span className={styles.title}>Mini Google Docs — Code</span>
+        <div className={styles.controls}>
+          <select
+            className={styles.select}
+            value={language}
+            onChange={(e) => handleLanguageChange(e.target.value as Language)}
           >
-            <Image
-              className={styles.logo}
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className={styles.secondary}
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+            <option value="javascript">JavaScript</option>
+            <option value="python">Python</option>
+          </select>
+          <button className={styles.runButton} onClick={handleRun} disabled={running}>
+            {running ? "Running…" : "Run"}
+          </button>
         </div>
-      </main>
+      </header>
+
+      <div className={styles.body}>
+        <div className={styles.editorWrap}>
+          <Editor
+            height="100%"
+            language={language}
+            value={code}
+            onChange={(value) => setCode(value ?? "")}
+            theme="vs-dark"
+            options={{
+              minimap: { enabled: false },
+              fontSize: 14,
+              automaticLayout: true,
+            }}
+          />
+        </div>
+
+        <div className={styles.outputWrap}>
+          <div className={styles.outputHeader}>
+            <span>Output</span>
+            {result && (
+              <span className={styles.exitCode}>
+                exit code: {result.exitCode ?? "—"}
+                {result.timedOut && " (timed out)"}
+              </span>
+            )}
+          </div>
+          <pre className={styles.output}>
+            {error && <span className={styles.stderr}>{error}</span>}
+            {!error && result && (
+              <>
+                {result.stdout}
+                {result.stderr && (
+                  <span className={styles.stderr}>{result.stdout ? "\n" : ""}{result.stderr}</span>
+                )}
+                {!result.stdout && !result.stderr && (
+                  <span className={styles.placeholder}>(no output)</span>
+                )}
+              </>
+            )}
+            {!error && !result && (
+              <span className={styles.placeholder}>Run your code to see output here.</span>
+            )}
+          </pre>
+        </div>
+      </div>
     </div>
   );
 }

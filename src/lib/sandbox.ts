@@ -1,0 +1,141 @@
+/**
+ * Runs untrusted code in an ephemeral, locked-down Docker container per execution.
+ *
+ * Isolation, not just process separation: each run gets its own container from a
+ * clean language image, with no network access, capped CPU/memory/PIDs, a read-only
+ * root filesystem, all Linux capabilities dropped, and a hard wall-clock timeout
+ * enforced both by Docker and by us. Code is written to a temp file and bind-mounted
+ * in read-only — never interpolated into a shell command. See README's Security
+ * section for the full reasoning, including why this replaced an earlier plan to use
+ * the Piston sandbox engine (its `isolate` backend needs cgroup v2, which this host's
+ * Docker Desktop / WSL2 setup doesn't expose).
+ */
+
+import { spawn } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import crypto from "node:crypto";
+
+export const SUPPORTED_LANGUAGES = ["javascript", "python"] as const;
+export type SupportedLanguage = (typeof SUPPORTED_LANGUAGES)[number];
+
+export type ExecuteResult = {
+  stdout: string;
+  stderr: string;
+  exitCode: number | null;
+  signal: string | null;
+  timedOut: boolean;
+};
+
+const IMAGES: Record<SupportedLanguage, string> = {
+  javascript: "node:20-alpine",
+  python: "python:3.12-alpine",
+};
+
+const FILE_NAMES: Record<SupportedLanguage, string> = {
+  javascript: "main.js",
+  python: "main.py",
+};
+
+const RUN_COMMAND: Record<SupportedLanguage, string[]> = {
+  javascript: ["node", "main.js"],
+  python: ["python", "main.py"],
+};
+
+const RUN_TIMEOUT_MS = 5_000;
+const MAX_OUTPUT_BYTES = 100_000;
+const MEMORY_LIMIT = "128m";
+const CPU_LIMIT = "0.5";
+const PIDS_LIMIT = "64";
+
+export async function executeCode(
+  language: SupportedLanguage,
+  code: string
+): Promise<ExecuteResult> {
+  const runId = crypto.randomUUID();
+  const dir = await mkdtemp(path.join(tmpdir(), "sandbox-"));
+  const fileName = FILE_NAMES[language];
+
+  try {
+    await writeFile(path.join(dir, fileName), code, "utf8");
+    return await runInContainer(language, dir, `sandbox-${runId}`);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+function runInContainer(
+  language: SupportedLanguage,
+  hostDir: string,
+  containerName: string
+): Promise<ExecuteResult> {
+  const args = [
+    "run",
+    "--rm",
+    "--name",
+    containerName,
+    "--network",
+    "none",
+    `--memory=${MEMORY_LIMIT}`,
+    `--memory-swap=${MEMORY_LIMIT}`,
+    `--cpus=${CPU_LIMIT}`,
+    `--pids-limit=${PIDS_LIMIT}`,
+    "--cap-drop",
+    "ALL",
+    "--security-opt",
+    "no-new-privileges",
+    "--read-only",
+    "--tmpfs",
+    "/tmp:rw,size=16m",
+    "-v",
+    `${hostDir}:/code:ro`,
+    "-w",
+    "/code",
+    IMAGES[language],
+    ...RUN_COMMAND[language],
+  ];
+
+  return new Promise((resolve, reject) => {
+    const child = spawn("docker", args);
+    let stdout = "";
+    let stderr = "";
+    let timedOut = false;
+    let settled = false;
+
+    const timer = setTimeout(() => {
+      timedOut = true;
+      // The `docker run` client process may not be the container's PID 1, so also
+      // explicitly kill the container by name to guarantee it actually stops.
+      spawn("docker", ["kill", containerName]);
+      child.kill("SIGKILL");
+    }, RUN_TIMEOUT_MS);
+
+    child.stdout.on("data", (chunk: Buffer) => {
+      if (stdout.length < MAX_OUTPUT_BYTES) stdout += chunk.toString("utf8");
+    });
+    child.stderr.on("data", (chunk: Buffer) => {
+      if (stderr.length < MAX_OUTPUT_BYTES) stderr += chunk.toString("utf8");
+    });
+
+    child.on("error", (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(err);
+    });
+
+    child.on("close", (exitCode, signal) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({
+        stdout: stdout.slice(0, MAX_OUTPUT_BYTES),
+        stderr: stderr.slice(0, MAX_OUTPUT_BYTES),
+        exitCode,
+        signal,
+        timedOut,
+      });
+    });
+  });
+}

@@ -1,0 +1,65 @@
+import { NextRequest, NextResponse } from "next/server";
+import { checkRateLimit } from "@/lib/rateLimit";
+import { executeCode, SUPPORTED_LANGUAGES, SupportedLanguage } from "@/lib/sandbox";
+
+const MAX_CODE_LENGTH = 20_000;
+const RATE_LIMIT = { limit: 10, windowMs: 60_000 }; // 10 runs / minute / client
+
+function getClientKey(req: NextRequest): string {
+  const forwardedFor = req.headers.get("x-forwarded-for");
+  if (forwardedFor) return forwardedFor.split(",")[0].trim();
+  return "unknown";
+}
+
+export async function POST(req: NextRequest) {
+  const clientKey = getClientKey(req);
+  const rateLimit = checkRateLimit(clientKey, RATE_LIMIT);
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      { error: "Rate limit exceeded. Please wait before running code again." },
+      {
+        status: 429,
+        headers: { "Retry-After": String(Math.ceil(rateLimit.retryAfterMs / 1000)) },
+      }
+    );
+  }
+
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
+  }
+
+  const { code, language } = (body ?? {}) as { code?: unknown; language?: unknown };
+
+  if (typeof code !== "string" || code.length === 0) {
+    return NextResponse.json({ error: "`code` must be a non-empty string." }, { status: 400 });
+  }
+  if (code.length > MAX_CODE_LENGTH) {
+    return NextResponse.json(
+      { error: `\`code\` exceeds maximum length of ${MAX_CODE_LENGTH} characters.` },
+      { status: 400 }
+    );
+  }
+  if (
+    typeof language !== "string" ||
+    !SUPPORTED_LANGUAGES.includes(language as SupportedLanguage)
+  ) {
+    return NextResponse.json(
+      { error: `\`language\` must be one of: ${SUPPORTED_LANGUAGES.join(", ")}.` },
+      { status: 400 }
+    );
+  }
+
+  try {
+    const result = await executeCode(language as SupportedLanguage, code);
+    return NextResponse.json(result);
+  } catch (err) {
+    console.error("Code execution failed:", err);
+    return NextResponse.json(
+      { error: "Code execution failed. Please try again." },
+      { status: 502 }
+    );
+  }
+}
