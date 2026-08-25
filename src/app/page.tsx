@@ -1,15 +1,19 @@
 "use client";
 
-import { useState } from "react";
-import Editor from "@monaco-editor/react";
+import { useEffect, useState } from "react";
+import Editor, { OnMount } from "@monaco-editor/react";
+import * as Y from "yjs";
+import { WebsocketProvider } from "y-websocket";
+import type { editor as MonacoEditorNS } from "monaco-editor";
 import styles from "./page.module.css";
 
 type Language = "javascript" | "python";
 
-const DEFAULT_CODE: Record<Language, string> = {
-  javascript: `console.log("Hello from JavaScript!");`,
-  python: `print("Hello from Python!")`,
-};
+// Every client currently shares one hardcoded document — real room routing
+// (separate documents per shareable link) lands in Milestone 4.
+const WS_URL = process.env.NEXT_PUBLIC_WS_URL ?? "ws://localhost:1234";
+const ROOM_NAME = "default-document";
+const DEFAULT_SEED_CODE = `console.log("Hello from JavaScript!");`;
 
 type ExecuteResponse = {
   stdout: string;
@@ -21,22 +25,56 @@ type ExecuteResponse = {
 
 export default function Home() {
   const [language, setLanguage] = useState<Language>("javascript");
-  const [code, setCode] = useState(DEFAULT_CODE.javascript);
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<ExecuteResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [editorInstance, setEditorInstance] = useState<MonacoEditorNS.IStandaloneCodeEditor | null>(
+    null
+  );
 
-  function handleLanguageChange(next: Language) {
-    setLanguage(next);
-    setCode(DEFAULT_CODE[next]);
-    setResult(null);
-    setError(null);
-  }
+  const handleEditorMount: OnMount = (editor) => {
+    setEditorInstance(editor);
+  };
+
+  useEffect(() => {
+    if (!editorInstance) return;
+
+    let cancelled = false;
+    const ydoc = new Y.Doc();
+    const provider = new WebsocketProvider(WS_URL, ROOM_NAME, ydoc);
+    const ytext = ydoc.getText("monaco");
+    let binding: InstanceType<typeof import("y-monaco").MonacoBinding> | undefined;
+
+    // y-monaco statically imports the `monaco-editor` package, which touches
+    // `window` at module scope — it can only be loaded in the browser, never
+    // during Next.js's server render of this "use client" component.
+    import("y-monaco").then(({ MonacoBinding }) => {
+      if (cancelled) return;
+      const model = editorInstance.getModel();
+      if (model) {
+        binding = new MonacoBinding(ytext, model, new Set([editorInstance]), provider.awareness);
+      }
+    });
+
+    provider.once("sync", (isSynced: boolean) => {
+      if (isSynced && ytext.length === 0) {
+        ytext.insert(0, DEFAULT_SEED_CODE);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      binding?.destroy();
+      provider.destroy();
+      ydoc.destroy();
+    };
+  }, [editorInstance]);
 
   async function handleRun() {
     setRunning(true);
     setError(null);
     try {
+      const code = editorInstance?.getValue() ?? "";
       const res = await fetch("/api/execute", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -65,7 +103,7 @@ export default function Home() {
           <select
             className={styles.select}
             value={language}
-            onChange={(e) => handleLanguageChange(e.target.value as Language)}
+            onChange={(e) => setLanguage(e.target.value as Language)}
           >
             <option value="javascript">JavaScript</option>
             <option value="python">Python</option>
@@ -81,9 +119,8 @@ export default function Home() {
           <Editor
             height="100%"
             language={language}
-            value={code}
-            onChange={(value) => setCode(value ?? "")}
             theme="vs-dark"
+            onMount={handleEditorMount}
             options={{
               minimap: { enabled: false },
               fontSize: 14,

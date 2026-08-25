@@ -1,7 +1,15 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  turbopack: {
+    resolveAlias: {
+      // y-monaco imports the pre-`exports`-field deep path from monaco-editor
+      // (`esm/vs/editor/editor.api.js`), which the version @monaco-editor/react
+      // pulls in blocks via its package.json "exports" map. Redirect to the
+      // equivalent path that map does allow.
+      "monaco-editor/esm/vs/editor/editor.api.js": "monaco-editor/editor/editor.api.js",
+    },
+  },
 };
 
 export default nextConfig;

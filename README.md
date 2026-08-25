@@ -6,7 +6,7 @@ Built incrementally, milestone by milestone — see status below.
 ## Status
 
 - [x] **Milestone 1** — Single-user editor with sandboxed execution
-- [ ] Milestone 2 — Real-time sync (Yjs)
+- [x] **Milestone 2** — Real-time sync (Yjs)
 - [ ] Milestone 3 — Presence (multiplayer cursors)
 - [ ] Milestone 4 — Rooms and persistence
 - [ ] Milestone 5 — Shared execution output + polish
@@ -18,16 +18,23 @@ Requires [Docker Desktop](https://www.docker.com/products/docker-desktop/)
 running locally — code execution runs in Docker containers (see Security,
 below).
 
+This app has two processes: the Next.js app and a standalone collaboration
+WebSocket server (Next.js API routes can't hold a persistent WebSocket
+connection). Run both:
+
 ```bash
 npm install
-npm run dev
+npm run dev:all   # Next.js on :3000 + the collab server on :1234
 ```
 
-Open [http://localhost:3000](http://localhost:3000). Write JavaScript or
-Python in the editor, pick a language from the dropdown, and click **Run**.
-The `node:20-alpine` / `python:3.12-alpine` images are pulled automatically
-on first run if not already present; pull them ahead of time for a faster
-first demo:
+(or run `npm run dev` and `npm run dev:ws` in separate terminals.)
+
+Open [http://localhost:3000](http://localhost:3000) in two browser tabs —
+edits in one appear live in the other. Write JavaScript or Python in the
+editor, pick a language from the dropdown, and click **Run**. The
+`node:20-alpine` / `python:3.12-alpine` images are pulled automatically on
+first run if not already present; pull them ahead of time for a faster first
+demo:
 
 ```bash
 docker pull node:20-alpine
@@ -102,11 +109,46 @@ single-tenant local/portfolio deployment, but in a multi-tenant production
 setting you'd want the execution service running as a separate, minimally
 privileged component rather than sharing a process with the web server.
 
+## Real-time sync
+
+[src/app/page.tsx](src/app/page.tsx) binds a Yjs document to the Monaco model
+via `y-monaco`'s `MonacoBinding`, connected through `y-websocket`'s
+`WebsocketProvider` to the standalone server in
+[server/collab-server.mjs](server/collab-server.mjs). Editor content is a
+CRDT (`Y.Text`), not React state — edits from any connected client merge in
+automatically, without last-write-wins conflicts.
+
+The server itself is a small custom implementation of Yjs's wire protocol
+(`y-protocols/sync` + `y-protocols/awareness` over `ws`), not `y-websocket`'s
+old bundled server — as of `y-websocket@3`, that helper (`bin/utils.js`) was
+dropped from the package, so there was nothing left to import. The awareness
+(presence) message type is already relayed even though nothing renders
+cursors yet — that's Milestone 3; wiring the transport now avoids revisiting
+the server later.
+
+There's no room routing yet: every client currently connects to one hardcoded
+document name. Real per-room documents are Milestone 4.
+
+**Two dependency/config issues hit while wiring this up, worth knowing if
+you touch this code:**
+- `y-monaco@0.1.6` statically imports a deep `monaco-editor` path
+  (`monaco-editor/esm/vs/editor/editor.api.js`) that predates `monaco-editor`
+  adding a package.json `exports` map; current `monaco-editor` (pulled in by
+  `@monaco-editor/react`) blocks that exact path. Fixed with a Turbopack
+  `resolveAlias` in [next.config.ts](next.config.ts) rather than pinning an
+  older `monaco-editor` version.
+- `y-monaco` (and therefore `monaco-editor`) can only load in the browser —
+  it touches `window` at module scope, which crashes Next.js's server render
+  of "use client" components. Fixed by dynamically `import()`-ing `y-monaco`
+  inside a `useEffect`, never at module top level.
+
 ## Tech stack
 
 - **Framework**: Next.js (App Router)
 - **Editor**: Monaco Editor (`@monaco-editor/react`)
+- **Sync**: Yjs + `y-websocket` + `y-monaco`, with a custom WebSocket relay
+  server (see Real-time sync, above)
 - **Execution**: direct per-run Docker containers (`node:20-alpine`,
   `python:3.12-alpine`) — see [src/lib/sandbox.ts](src/lib/sandbox.ts)
 
-More (Yjs, MongoDB, GitHub OAuth, deployment) lands in later milestones.
+More (MongoDB, GitHub OAuth, deployment) lands in later milestones.
