@@ -7,7 +7,7 @@ Built incrementally, milestone by milestone — see status below.
 
 - [x] **Milestone 1** — Single-user editor with sandboxed execution
 - [x] **Milestone 2** — Real-time sync (Yjs)
-- [ ] Milestone 3 — Presence (multiplayer cursors)
+- [x] **Milestone 3** — Presence (multiplayer cursors)
 - [ ] Milestone 4 — Rooms and persistence
 - [ ] Milestone 5 — Shared execution output + polish
 - [ ] Milestone 6 — Deploy and document
@@ -121,13 +121,37 @@ automatically, without last-write-wins conflicts.
 The server itself is a small custom implementation of Yjs's wire protocol
 (`y-protocols/sync` + `y-protocols/awareness` over `ws`), not `y-websocket`'s
 old bundled server — as of `y-websocket@3`, that helper (`bin/utils.js`) was
-dropped from the package, so there was nothing left to import. The awareness
-(presence) message type is already relayed even though nothing renders
-cursors yet — that's Milestone 3; wiring the transport now avoids revisiting
-the server later.
+dropped from the package, so there was nothing left to import.
 
 There's no room routing yet: every client currently connects to one hardcoded
 document name. Real per-room documents are Milestone 4.
+
+## Presence (multiplayer cursors)
+
+Each tab generates an ephemeral identity on load — a random name (e.g.
+"Swift Fox") and color from a fixed palette, see
+[src/lib/identity.ts](src/lib/identity.ts) — and publishes it to
+`provider.awareness.setLocalStateField("user", identity)`. There's no real
+account system to attach a name to yet; that arrives with GitHub OAuth in
+Milestone 4.
+
+`MonacoBinding` already does most of the work: it publishes local
+cursor/selection changes to awareness automatically, and renders remote
+selections/cursors as Monaco decorations tagged with per-client class names
+(`yRemoteSelection-<clientID>`, `yRemoteSelectionHead-<clientID>`). What it
+*doesn't* do is supply a color or name label — those class names carry no
+styling on their own. [src/app/page.tsx](src/app/page.tsx) listens for
+`awareness.on("change", ...)`, builds a `clientID -> {name, color}` map from
+the other connected clients' states, and renders one `<style>` tag with a
+CSS rule per remote client (border color, selection background, and an
+`::after` pseudo-element carrying the name as literal `content`). Shared,
+non-client-specific rules (position, label shape) live in
+[globals.css](src/app/globals.css) — they have to be plain global CSS, not
+CSS Modules, since Monaco's decorations live outside React's DOM and the
+class names come from `y-monaco` verbatim.
+
+Verified with two headless browser tabs: each correctly renders the other's
+cursor position, in its assigned color, with its name label, live.
 
 **Two dependency/config issues hit while wiring this up, worth knowing if
 you touch this code:**

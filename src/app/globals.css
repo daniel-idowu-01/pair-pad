@@ -53,3 +53,39 @@ a {
     color-scheme: dark;
   }
 }
+
+/*
+ * Remote cursor/selection decorations. y-monaco assigns these class names
+ * directly to Monaco decorations (yRemoteSelection-<clientID> etc.) — they
+ * can't be CSS-module-scoped since Monaco's DOM is outside React's control.
+ * Per-client colors and name labels are injected as a separate global <style>
+ * tag at runtime (see page.tsx) since y-monaco only supplies the class name,
+ * not a color or display name.
+ */
+.yRemoteSelection {
+  border-radius: 2px;
+}
+
+.yRemoteSelectionHead {
+  position: relative;
+  border-left: 2px solid;
+  margin-left: -1px;
+}
+
+.yRemoteSelectionHead::after {
+  /* Overridden per-client with the actual name (see page.tsx) — Monaco's
+     decoration API doesn't let us attach a data attribute to read via attr(). */
+  content: "";
+  position: absolute;
+  top: -1.15em;
+  left: -2px;
+  padding: 0 4px;
+  border-radius: 3px 3px 3px 0;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+  color: #fff;
+  pointer-events: none;
+  z-index: 20;
+}

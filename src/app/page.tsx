@@ -5,6 +5,7 @@ import Editor, { OnMount } from "@monaco-editor/react";
 import * as Y from "yjs";
 import { WebsocketProvider } from "y-websocket";
 import type { editor as MonacoEditorNS } from "monaco-editor";
+import { generateUserIdentity, type UserIdentity } from "@/lib/identity";
 import styles from "./page.module.css";
 
 type Language = "javascript" | "python";
@@ -31,6 +32,8 @@ export default function Home() {
   const [editorInstance, setEditorInstance] = useState<MonacoEditorNS.IStandaloneCodeEditor | null>(
     null
   );
+  const [identity] = useState<UserIdentity>(generateUserIdentity);
+  const [remoteUsers, setRemoteUsers] = useState<Record<number, UserIdentity>>({});
 
   const handleEditorMount: OnMount = (editor) => {
     setEditorInstance(editor);
@@ -44,6 +47,20 @@ export default function Home() {
     const provider = new WebsocketProvider(WS_URL, ROOM_NAME, ydoc);
     const ytext = ydoc.getText("monaco");
     let binding: InstanceType<typeof import("y-monaco").MonacoBinding> | undefined;
+
+    provider.awareness.setLocalStateField("user", identity);
+
+    const updateRemoteUsers = () => {
+      const next: Record<number, UserIdentity> = {};
+      provider.awareness.getStates().forEach((state, clientId) => {
+        if (clientId === ydoc.clientID) return;
+        const user = (state as { user?: UserIdentity }).user;
+        if (user?.name && user?.color) next[clientId] = user;
+      });
+      setRemoteUsers(next);
+    };
+    provider.awareness.on("change", updateRemoteUsers);
+    updateRemoteUsers();
 
     // y-monaco statically imports the `monaco-editor` package, which touches
     // `window` at module scope — it can only be loaded in the browser, never
@@ -64,11 +81,12 @@ export default function Home() {
 
     return () => {
       cancelled = true;
+      provider.awareness.off("change", updateRemoteUsers);
       binding?.destroy();
       provider.destroy();
       ydoc.destroy();
     };
-  }, [editorInstance]);
+  }, [editorInstance, identity]);
 
   async function handleRun() {
     setRunning(true);
@@ -97,6 +115,19 @@ export default function Home() {
 
   return (
     <div className={styles.container}>
+      {Object.keys(remoteUsers).length > 0 && (
+        <style>
+          {Object.entries(remoteUsers)
+            .map(
+              ([clientId, user]) => `
+                .yRemoteSelectionHead-${clientId} { border-color: ${user.color}; }
+                .yRemoteSelectionHead-${clientId}::after { content: "${user.name}"; background-color: ${user.color}; }
+                .yRemoteSelection-${clientId} { background-color: ${user.color}33; }
+              `
+            )
+            .join("\n")}
+        </style>
+      )}
       <header className={styles.header}>
         <span className={styles.title}>Mini Google Docs — Code</span>
         <div className={styles.controls}>
