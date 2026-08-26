@@ -1,16 +1,18 @@
 /**
- * Standalone WebSocket server that relays Yjs document updates between clients.
+ * Standalone WebSocket server that relays Yjs document updates between clients
+ * and persists each room's document to MongoDB.
  *
  * Next.js API routes can't hold a persistent WebSocket connection, so this runs
  * as its own process (see README). It speaks the wire protocol y-websocket's
  * client-side `WebsocketProvider` expects: two binary message types, sync
- * (doc updates) and awareness (presence — wired up here since the client always
- * sends it, even though nothing renders it until Milestone 3).
+ * (doc updates) and awareness (presence).
  *
- * The room name is taken from the connection's URL path. There's no room
- * management (creation, persistence, access control) yet — that's Milestone 4;
- * for now every client that connects to the same path shares the same in-memory
- * Y.Doc, and documents disappear once every client in that room disconnects.
+ * The room name is taken from the connection's URL path — `/room/<id>` on the
+ * Next.js side connects here as `ws://.../<id>`, so each shareable room link
+ * maps to its own Y.Doc and its own row in MongoDB. A room's Y.Doc lives in
+ * memory only while at least one client is connected; state is flushed to
+ * Mongo (debounced while active, and unconditionally on the last disconnect)
+ * and reloaded from Mongo the next time anyone joins that room.
  */
 
 import http from "node:http";
@@ -20,11 +22,50 @@ import * as syncProtocol from "y-protocols/sync";
 import * as awarenessProtocol from "y-protocols/awareness";
 import * as encoding from "lib0/encoding";
 import * as decoding from "lib0/decoding";
+import { MongoClient, Binary } from "mongodb";
 
 const PORT = process.env.PORT ?? 1234;
+const MONGODB_URI = process.env.MONGODB_URI ?? "mongodb://localhost:27018/mini-google-docs";
 const MESSAGE_SYNC = 0;
 const MESSAGE_AWARENESS = 1;
 const PING_INTERVAL_MS = 30_000;
+const SAVE_DEBOUNCE_MS = 3_000;
+
+let documents = null; // Mongo collection, or null if persistence is unavailable
+try {
+  const client = new MongoClient(MONGODB_URI, { serverSelectionTimeoutMS: 5_000 });
+  await client.connect();
+  documents = client.db().collection("documents");
+  console.log(`Connected to MongoDB (${MONGODB_URI})`);
+} catch (err) {
+  console.warn(
+    `Could not connect to MongoDB (${MONGODB_URI}) — running without persistence. Rooms will reset when their last client disconnects. Error: ${err.message}`
+  );
+}
+
+async function loadDocState(name) {
+  if (!documents) return null;
+  try {
+    const row = await documents.findOne({ _id: name });
+    return row?.state ? new Uint8Array(row.state.buffer) : null;
+  } catch (err) {
+    console.error(`Failed to load persisted state for room "${name}":`, err.message);
+    return null;
+  }
+}
+
+async function saveDocState(name, update) {
+  if (!documents) return;
+  try {
+    await documents.updateOne(
+      { _id: name },
+      { $set: { state: new Binary(Buffer.from(update)), updatedAt: new Date() } },
+      { upsert: true }
+    );
+  } catch (err) {
+    console.error(`Failed to persist state for room "${name}":`, err.message);
+  }
+}
 
 class Room {
   constructor(name) {
@@ -33,13 +74,8 @@ class Room {
     this.awareness = new awarenessProtocol.Awareness(this.doc);
     /** @type {Map<import("ws").WebSocket, Set<number>>} conn -> awareness client IDs it owns */
     this.conns = new Map();
-
-    this.doc.on("update", (update, origin) => {
-      const encoder = encoding.createEncoder();
-      encoding.writeVarUint(encoder, MESSAGE_SYNC);
-      syncProtocol.writeUpdate(encoder, update);
-      this.broadcast(encoding.toUint8Array(encoder), origin);
-    });
+    this.saveTimer = null;
+    this.dirty = false;
 
     this.awareness.on("update", ({ added, updated, removed }, origin) => {
       const changedClients = added.concat(updated, removed);
@@ -58,6 +94,33 @@ class Room {
     });
   }
 
+  // Wired up separately from the constructor so an initial persisted-state
+  // load (applied by the caller right after construction) doesn't itself
+  // schedule a pointless save.
+  listenForUpdates() {
+    this.doc.on("update", (update, origin) => {
+      const encoder = encoding.createEncoder();
+      encoding.writeVarUint(encoder, MESSAGE_SYNC);
+      syncProtocol.writeUpdate(encoder, update);
+      this.broadcast(encoding.toUint8Array(encoder), origin);
+
+      this.dirty = true;
+      if (!this.saveTimer) {
+        this.saveTimer = setTimeout(() => this.flush(), SAVE_DEBOUNCE_MS);
+      }
+    });
+  }
+
+  async flush() {
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
+    if (!this.dirty) return;
+    this.dirty = false;
+    await saveDocState(this.name, Y.encodeStateAsUpdate(this.doc));
+  }
+
   broadcast(message, exclude) {
     for (const conn of this.conns.keys()) {
       if (conn !== exclude) send(conn, message);
@@ -65,16 +128,26 @@ class Room {
   }
 }
 
-/** @type {Map<string, Room>} */
+/** @type {Map<string, Promise<Room>>} */
 const rooms = new Map();
 
-function getRoom(name) {
-  let room = rooms.get(name);
-  if (!room) {
-    room = new Room(name);
-    rooms.set(name, room);
+async function createRoom(name) {
+  const room = new Room(name);
+  const persisted = await loadDocState(name);
+  if (persisted) {
+    Y.applyUpdate(room.doc, persisted, "persistence-load");
   }
+  room.listenForUpdates();
   return room;
+}
+
+function getOrCreateRoom(name) {
+  let roomPromise = rooms.get(name);
+  if (!roomPromise) {
+    roomPromise = createRoom(name);
+    rooms.set(name, roomPromise);
+  }
+  return roomPromise;
 }
 
 function send(conn, message) {
@@ -99,9 +172,10 @@ const server = http.createServer((req, res) => {
 
 const wss = new WebSocketServer({ server });
 
-wss.on("connection", (conn, req) => {
+wss.on("connection", async (conn, req) => {
   conn.binaryType = "arraybuffer";
-  const room = getRoom(roomNameFromUrl(req.url));
+  const roomName = roomNameFromUrl(req.url);
+  const room = await getOrCreateRoom(roomName);
   room.conns.set(conn, new Set());
 
   {
@@ -162,7 +236,7 @@ wss.on("connection", (conn, req) => {
     }
   }, PING_INTERVAL_MS);
 
-  conn.on("close", () => {
+  conn.on("close", async () => {
     clearInterval(pingInterval);
     const ownedClientIds = room.conns.get(conn);
     room.conns.delete(conn);
@@ -170,7 +244,12 @@ wss.on("connection", (conn, req) => {
       awarenessProtocol.removeAwarenessStates(room.awareness, Array.from(ownedClientIds), null);
     }
     if (room.conns.size === 0) {
-      rooms.delete(room.name);
+      await room.flush();
+      // A new client may have joined this room while the flush above was
+      // in flight — only evict if it's still actually empty.
+      if (room.conns.size === 0) {
+        rooms.delete(roomName);
+      }
     }
   });
 });

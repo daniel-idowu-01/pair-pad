@@ -1,0 +1,14 @@
+services:
+  mongo:
+    image: mongo:8
+    container_name: mini-google-docs-mongo
+    restart: unless-stopped
+    ports:
+      # Host 27018 -> avoid colliding with any other local Mongo on the
+      # default 27017 (this machine already runs one for an unrelated project).
+      - "27018:27017"
+    volumes:
+      - mongo_data:/data/db
+
+volumes:
+  mongo_data:

@@ -8,7 +8,8 @@ Built incrementally, milestone by milestone — see status below.
 - [x] **Milestone 1** — Single-user editor with sandboxed execution
 - [x] **Milestone 2** — Real-time sync (Yjs)
 - [x] **Milestone 3** — Presence (multiplayer cursors)
-- [ ] Milestone 4 — Rooms and persistence
+- [~] **Milestone 4** — Rooms and persistence (routing + MongoDB done; GitHub
+  OAuth deferred — needs a GitHub OAuth App, see Auth below)
 - [ ] Milestone 5 — Shared execution output + polish
 - [ ] Milestone 6 — Deploy and document
 
@@ -16,30 +17,32 @@ Built incrementally, milestone by milestone — see status below.
 
 Requires [Docker Desktop](https://www.docker.com/products/docker-desktop/)
 running locally — code execution runs in Docker containers (see Security,
-below).
-
-This app has two processes: the Next.js app and a standalone collaboration
-WebSocket server (Next.js API routes can't hold a persistent WebSocket
-connection). Run both:
+below), and MongoDB (for room persistence) runs in one too.
 
 ```bash
 npm install
-npm run dev:all   # Next.js on :3000 + the collab server on :1234
+docker compose up -d   # starts MongoDB on localhost:27018
+npm run dev:all        # Next.js on :3000 + the collab server on :1234
 ```
 
 (or run `npm run dev` and `npm run dev:ws` in separate terminals.)
 
-Open [http://localhost:3000](http://localhost:3000) in two browser tabs —
-edits in one appear live in the other. Write JavaScript or Python in the
-editor, pick a language from the dropdown, and click **Run**. The
-`node:20-alpine` / `python:3.12-alpine` images are pulled automatically on
-first run if not already present; pull them ahead of time for a faster first
-demo:
+Open [http://localhost:3000](http://localhost:3000), click **New room**, and
+open the room URL in a second tab — edits in one appear live in the other.
+Write JavaScript or Python in the editor, pick a language from the dropdown,
+and click **Run**. The `node:20-alpine` / `python:3.12-alpine` images are
+pulled automatically on first run if not already present; pull them ahead of
+time for a faster first demo:
 
 ```bash
 docker pull node:20-alpine
 docker pull python:3.12-alpine
 ```
+
+Mongo runs on host port **27018**, not the default 27017 — deliberately, to
+avoid colliding with any other local MongoDB instance already using 27017.
+Override with `MONGODB_URI` (read by
+[server/collab-server.mjs](server/collab-server.mjs)) if needed.
 
 ## Security
 
@@ -111,9 +114,9 @@ privileged component rather than sharing a process with the web server.
 
 ## Real-time sync
 
-[src/app/page.tsx](src/app/page.tsx) binds a Yjs document to the Monaco model
-via `y-monaco`'s `MonacoBinding`, connected through `y-websocket`'s
-`WebsocketProvider` to the standalone server in
+[src/app/room/[roomId]/page.tsx](src/app/room/%5BroomId%5D/page.tsx) binds a
+Yjs document to the Monaco model via `y-monaco`'s `MonacoBinding`, connected
+through `y-websocket`'s `WebsocketProvider` to the standalone server in
 [server/collab-server.mjs](server/collab-server.mjs). Editor content is a
 CRDT (`Y.Text`), not React state — edits from any connected client merge in
 automatically, without last-write-wins conflicts.
@@ -123,8 +126,52 @@ The server itself is a small custom implementation of Yjs's wire protocol
 old bundled server — as of `y-websocket@3`, that helper (`bin/utils.js`) was
 dropped from the package, so there was nothing left to import.
 
-There's no room routing yet: every client currently connects to one hardcoded
-document name. Real per-room documents are Milestone 4.
+**Binding/seeding is sequenced, not just parallel `.then()`s.** Early on,
+`MonacoBinding` creation and the "seed default starter code into a brand-new
+empty room" check ran as two independent async callbacks (one off the
+`y-monaco` dynamic import, one off the provider's `sync` event). A fast
+typist landing in a brand-new room could type before both had resolved,
+racing their own keystrokes against the seed insertion and corrupting the
+CRDT with interleaved text. Fixed by `Promise.all`-ing both preconditions and
+doing the bind-then-seed check in one synchronous block, so nothing can type
+through the binding before the seed decision is already made.
+
+## Rooms and persistence
+
+Every room is a URL: `/room/<id>`. The landing page
+([src/app/page.tsx](src/app/page.tsx)) either generates a short id
+(`nanoid(8)`) for **New room**, or takes a pasted code to join an existing
+one. The room id *is* the Yjs document name — passed straight through to
+`WebsocketProvider` client-side and used as the WebSocket connection path
+server-side — so there's no separate room registry to keep in sync.
+
+Persistence is periodic snapshots, not `y-mongodb-provider`'s append-only
+update log — this server implements the Yjs wire protocol itself (see
+above), so a snapshot-per-room approach fits its existing `Room` class
+directly, whereas the adapter expects to plug into the *old* `y-websocket`
+server's persistence hook, which doesn't exist here. Each `Room`
+(`server/collab-server.mjs`) debounces a save 3s after its last update, and
+unconditionally flushes on its last client disconnecting — at which point
+the `Y.Doc` is evicted from memory. The next client to open that room id
+triggers a fresh `Room`, which loads and applies the persisted state (if
+any) *before* any client is allowed to see or edit it — room creation and
+loading share one `Map<string, Promise<Room>>`, so two people opening a
+brand-new room at the same instant can't both decide to create it and race
+each other's Mongo writes.
+
+If MongoDB is unreachable at startup, the server logs a warning and runs
+with persistence disabled rather than refusing to start — live collaboration
+(Milestones 2-3) still works, rooms just don't survive everyone leaving.
+
+Verified: created a room, typed into it, closed every tab (triggering the
+last-disconnect flush), reopened the same room URL in a fresh tab, and
+confirmed the exact same content loaded back — both by reading the live
+Monaco/Yjs state directly and by inspecting the row MongoDB actually stored.
+
+**Auth is not wired up yet.** GitHub OAuth (NextAuth.js) is still on the plan
+for this milestone, but creating the OAuth App it needs is something only
+the project owner can do on github.com — that's a pending decision, not an
+oversight.
 
 ## Presence (multiplayer cursors)
 
@@ -132,16 +179,18 @@ Each tab generates an ephemeral identity on load — a random name (e.g.
 "Swift Fox") and color from a fixed palette, see
 [src/lib/identity.ts](src/lib/identity.ts) — and publishes it to
 `provider.awareness.setLocalStateField("user", identity)`. There's no real
-account system to attach a name to yet; that arrives with GitHub OAuth in
-Milestone 4.
+account system to attach a name to yet; that's the GitHub OAuth piece of
+Milestone 4, not yet wired up (see Rooms and persistence, above).
 
 `MonacoBinding` already does most of the work: it publishes local
 cursor/selection changes to awareness automatically, and renders remote
 selections/cursors as Monaco decorations tagged with per-client class names
 (`yRemoteSelection-<clientID>`, `yRemoteSelectionHead-<clientID>`). What it
 *doesn't* do is supply a color or name label — those class names carry no
-styling on their own. [src/app/page.tsx](src/app/page.tsx) listens for
-`awareness.on("change", ...)`, builds a `clientID -> {name, color}` map from
+styling on their own.
+[src/app/room/[roomId]/page.tsx](src/app/room/%5BroomId%5D/page.tsx) listens
+for `awareness.on("change", ...)`, builds a `clientID -> {name, color}` map
+from
 the other connected clients' states, and renders one `<style>` tag with a
 CSS rule per remote client (border color, selection background, and an
 `::after` pseudo-element carrying the name as literal `content`). Shared,
@@ -172,7 +221,9 @@ you touch this code:**
 - **Editor**: Monaco Editor (`@monaco-editor/react`)
 - **Sync**: Yjs + `y-websocket` + `y-monaco`, with a custom WebSocket relay
   server (see Real-time sync, above)
+- **Rooms/persistence**: MongoDB, periodic Yjs snapshot-per-room (see Rooms
+  and persistence, above)
 - **Execution**: direct per-run Docker containers (`node:20-alpine`,
   `python:3.12-alpine`) — see [src/lib/sandbox.ts](src/lib/sandbox.ts)
 
-More (MongoDB, GitHub OAuth, deployment) lands in later milestones.
+GitHub OAuth and deployment land in later milestones.
