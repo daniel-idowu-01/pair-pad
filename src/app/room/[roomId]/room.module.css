@@ -41,6 +41,50 @@
   max-width: 220px;
 }
 
+.connectionDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: #9ca3af;
+}
+
+.connectionDot[data-status="connected"] {
+  background: #22c55e;
+}
+
+.connectionDot[data-status="connecting"] {
+  background: #f59e0b;
+}
+
+.connectionDot[data-status="disconnected"] {
+  background: #ef4444;
+}
+
+.userList {
+  display: flex;
+  align-items: center;
+}
+
+.userChip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  color: white;
+  font-size: 0.65rem;
+  font-weight: 600;
+  border: 2px solid var(--background);
+  margin-left: -8px;
+  text-transform: uppercase;
+}
+
+.userList .userChip:first-child {
+  margin-left: 0;
+}
+
 .controls {
   display: flex;
   align-items: center;
@@ -125,7 +169,8 @@
   gap: 0.75rem;
 }
 
-.exitCode {
+.exitCode,
+.requestedBy {
   font-weight: 400;
   text-transform: none;
   letter-spacing: normal;

@@ -9,7 +9,7 @@ Built incrementally, milestone by milestone — see status below.
 - [x] **Milestone 2** — Real-time sync (Yjs)
 - [x] **Milestone 3** — Presence (multiplayer cursors)
 - [x] **Milestone 4** — Rooms and persistence
-- [ ] Milestone 5 — Shared execution output + polish
+- [x] **Milestone 5** — Shared execution output + polish
 - [ ] Milestone 6 — Deploy and document
 
 ## Getting started
@@ -67,10 +67,17 @@ and runs it via `docker run` in a fresh, locked-down container:
 - `--cap-drop ALL --security-opt no-new-privileges` — no Linux capabilities,
   no privilege escalation inside the container.
 - A wall-clock timeout (5s) enforced from both sides: our own `setTimeout`
-  kills the container by name (`docker kill`) *and* the `docker run` client
-  process, so a hung container can't hang our server. Verified: an infinite
-  loop is killed at ~5s with `timedOut: true` in the response, and no
-  orphaned container is left behind (`--rm` + explicit kill).
+  force-removes the container by name (`docker rm -f`) *and* kills the
+  `docker run` client process, so a hung container can't hang our server.
+  Verified: an infinite loop is killed at ~5s with `timedOut: true` in the
+  response, and no orphaned container is left behind under load, including 5
+  concurrent timeouts fired at once — `docker rm -f`, not `docker kill`,
+  matters here: under load a container can still be in the `Created` state
+  (never actually started) when the timeout fires, and `docker kill` only
+  works on a *running* container, silently no-op-ing and leaving it orphaned.
+  Found this the hard way during Milestone 5 testing (rapid automated runs
+  surfaced a stuck `Created` container); `docker rm -f` works regardless of
+  container state.
 - Every run gets its own container name and temp directory (`crypto.randomUUID()`),
   so concurrent runs can't collide or see each other's files.
 
@@ -239,6 +246,50 @@ you touch this code:**
   it touches `window` at module scope, which crashes Next.js's server render
   of "use client" components. Fixed by dynamically `import()`-ing `y-monaco`
   inside a `useEffect`, never at module top level.
+- The anonymous identity itself hit the same class of bug once it started
+  being rendered into the DOM (Milestone 5's user-chip list): generating it
+  with `Math.random()` during the initial render gives the server and the
+  client different values for the *same* render, which fails React's
+  hydration check the moment that value shows up in markup rather than only
+  being used internally (as it was pre-M5, for awareness). The fix isn't
+  `useId()` — tried first, but it's deterministic by render-tree position, so
+  every fresh page load produces the identical id and every anonymous
+  visitor would get the same name/color, defeating the point. The actual fix:
+  start with `null`, generate a real random identity in a `useEffect` (after
+  hydration has already completed, so nothing needs to match), and gate the
+  Yjs connection effect on it being non-null.
+
+## Shared execution output + polish
+
+Running code, its result, and the currently-selected language are shared
+room state, not local UI state — stored as a `Y.Map` (`ydoc.getMap("execution")`)
+on the *same* document used for the code text. Clicking
+**Run** anywhere in a room writes `status: "running"` (and who ran it) into
+that map; every connected client observes the map and re-renders from it, so
+everyone sees the same "Running…" state and, once the sandboxed execution
+finishes, the same output — for free, through the sync infrastructure
+already built for Milestone 2, no new message type or server relay required.
+The same map also holds `language`, so switching JavaScript/Python updates
+everyone's dropdown and syntax highlighting together, rather than each
+person viewing the shared code through a different, arbitrarily-chosen
+language.
+
+Also added: a connection-status dot (`provider.on("status", ...)`, green/
+amber/red) and a row of colored initials for everyone currently in the room
+(self plus `awareness`'s remote states) — the "who's here" list explicitly
+deferred from Milestone 3.
+
+**Disconnects are graceful by construction, not by special-casing.** Yjs is
+local-first: edits apply to the local `Y.Doc` and Monaco model immediately
+regardless of `WebsocketProvider`'s connection state, and only get queued for
+sync until it reconnects (which it does automatically, with backoff). Rather
+than writing disconnect-handling logic, this only needed making the existing
+connection state *visible* (the status dot). Verified by killing the collab
+server mid-session: the dot turns red then amber (reconnect attempts, logged
+as expected `ERR_CONNECTION_REFUSED` console messages), typing still works
+and lands correctly in the model the whole time, and everything resyncs
+automatically once the server comes back — turns green again with no
+manual reconnect and no data loss.
 
 ## Tech stack
 

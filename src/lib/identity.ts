@@ -1,8 +1,13 @@
 /**
- * Display identity used for presence (cursor labels, colors). Signed-in users
- * (GitHub OAuth, Milestone 4) get a stable identity derived from their account
- * — same name and color every session. Anonymous users get a random one,
- * regenerated on every page load.
+ * Display identity used for presence (cursor labels, colors). Both signed-in
+ * and anonymous users get an identity *deterministically* derived from a seed
+ * string, rather than Math.random() directly — a component that renders its
+ * own identity into the DOM (the active-user chip list) needs the same value
+ * on the server render and the client hydration render, or React's hydration
+ * check fails. Signed-in users seed from their account (stable across
+ * sessions); anonymous users seed from React's useId() (stable for one page
+ * load's server/client pair, effectively random from one page load to the
+ * next).
  */
 
 const COLORS = [
@@ -49,23 +54,24 @@ export type UserIdentity = {
   color: string;
 };
 
-function pick<T>(items: readonly T[]): T {
-  return items[Math.floor(Math.random() * items.length)];
-}
-
-export function generateUserIdentity(): UserIdentity {
-  return {
-    name: `${pick(ADJECTIVES)} ${pick(ANIMALS)}`,
-    color: pick(COLORS),
-  };
+function hashString(seed: string): number {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) {
+    hash = (hash * 31 + seed.charCodeAt(i)) | 0;
+  }
+  return Math.abs(hash);
 }
 
 // Deterministic color for a signed-in user, so the same account gets the
 // same color across sessions/reloads instead of a new random one each time.
 export function colorForSeed(seed: string): string {
-  let hash = 0;
-  for (let i = 0; i < seed.length; i++) {
-    hash = (hash * 31 + seed.charCodeAt(i)) | 0;
-  }
-  return COLORS[Math.abs(hash) % COLORS.length];
+  return COLORS[hashString(seed) % COLORS.length];
+}
+
+export function identityFromSeed(seed: string): UserIdentity {
+  const hash = hashString(seed);
+  return {
+    name: `${ADJECTIVES[hash % ADJECTIVES.length]} ${ANIMALS[Math.floor(hash / ADJECTIVES.length) % ANIMALS.length]}`,
+    color: COLORS[hash % COLORS.length],
+  };
 }

@@ -106,8 +106,13 @@ function runInContainer(
     const timer = setTimeout(() => {
       timedOut = true;
       // The `docker run` client process may not be the container's PID 1, so also
-      // explicitly kill the container by name to guarantee it actually stops.
-      spawn("docker", ["kill", containerName]);
+      // explicitly remove the container by name to guarantee it actually stops.
+      // `rm -f` (not `kill`): under load, a container can still be in the
+      // "Created" state when the timeout fires — it was never actually
+      // started — and `docker kill` only works on a running container,
+      // silently no-op-ing and leaving it orphaned. `rm -f` works regardless
+      // of container state (stops it first if running, then removes it).
+      spawn("docker", ["rm", "-f", containerName]);
       child.kill("SIGKILL");
     }, RUN_TIMEOUT_MS);
 
