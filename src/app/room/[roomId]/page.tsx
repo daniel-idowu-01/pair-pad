@@ -159,7 +159,7 @@ export default function RoomPage() {
       )}
       <header className={styles.header}>
         <div className={styles.headerLeft}>
-          <span className={styles.title}>Mini Google Docs — Code</span>
+          <span className={styles.title}>pair pad — Code</span>
           <button className={styles.copyButton} onClick={handleCopyLink}>
             {copied ? "Copied!" : `Room: ${roomId}`}
           </button>

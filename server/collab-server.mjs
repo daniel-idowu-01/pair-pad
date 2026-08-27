@@ -25,7 +25,7 @@ import * as decoding from "lib0/decoding";
 import { MongoClient, Binary } from "mongodb";
 
 const PORT = process.env.PORT ?? 1234;
-const MONGODB_URI = process.env.MONGODB_URI ?? "mongodb://localhost:27018/mini-google-docs";
+const MONGODB_URI = process.env.MONGODB_URI ?? "mongodb://localhost:27018/pair-pad";
 const MESSAGE_SYNC = 0;
 const MESSAGE_AWARENESS = 1;
 const PING_INTERVAL_MS = 30_000;
@@ -167,7 +167,7 @@ function roomNameFromUrl(url) {
 
 const server = http.createServer((req, res) => {
   res.writeHead(200, { "Content-Type": "text/plain" });
-  res.end("mini-google-docs collab server\n");
+  res.end("pair-pad collab server\n");
 });
 
 const wss = new WebSocketServer({ server });

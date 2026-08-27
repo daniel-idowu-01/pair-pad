@@ -22,7 +22,7 @@ export default function Home() {
   return (
     <div className={styles.container}>
       <div className={styles.card}>
-        <h1 className={styles.title}>Mini Google Docs — Code</h1>
+        <h1 className={styles.title}>pair pad — Code</h1>
         <p className={styles.subtitle}>
           A real-time collaborative code editor with live sandboxed execution.
         </p>

@@ -1,7 +1,7 @@
 services:
   mongo:
     image: mongo:8
-    container_name: mini-google-docs-mongo
+    container_name: pair-pad-mongo
     restart: unless-stopped
     ports:
       # Host 27018 -> avoid colliding with any other local Mongo on the

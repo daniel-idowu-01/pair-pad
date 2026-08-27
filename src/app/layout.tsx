@@ -15,7 +15,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Mini Google Docs — Collaborative Code Editor",
+  title: "pair pad — Collaborative Code Editor",
   description: "Real-time collaborative code editor with live sandboxed execution.",
 };
 

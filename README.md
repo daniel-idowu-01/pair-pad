@@ -1,4 +1,4 @@
-# Mini Google Docs — Collaborative Code Editor
+# pair pad — Collaborative Code Editor
 
 A browser-based, multiplayer code editor with live sandboxed execution.
 Built incrementally, milestone by milestone — see status below.
