@@ -1,7 +1,8 @@
 /**
- * Ephemeral, per-tab display identity used for presence (cursor labels, colors).
- * Regenerated on every page load — there's no real user identity to attach to
- * until GitHub OAuth lands in Milestone 4.
+ * Display identity used for presence (cursor labels, colors). Signed-in users
+ * (GitHub OAuth, Milestone 4) get a stable identity derived from their account
+ * — same name and color every session. Anonymous users get a random one,
+ * regenerated on every page load.
  */
 
 const COLORS = [
@@ -57,4 +58,14 @@ export function generateUserIdentity(): UserIdentity {
     name: `${pick(ADJECTIVES)} ${pick(ANIMALS)}`,
     color: pick(COLORS),
   };
+}
+
+// Deterministic color for a signed-in user, so the same account gets the
+// same color across sessions/reloads instead of a new random one each time.
+export function colorForSeed(seed: string): string {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) {
+    hash = (hash * 31 + seed.charCodeAt(i)) | 0;
+  }
+  return COLORS[Math.abs(hash) % COLORS.length];
 }

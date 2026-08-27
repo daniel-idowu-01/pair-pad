@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
+import { useSession, signIn, signOut } from "next-auth/react";
 import Editor, { OnMount } from "@monaco-editor/react";
 import * as Y from "yjs";
 import { WebsocketProvider } from "y-websocket";
 import type { editor as MonacoEditorNS } from "monaco-editor";
-import { generateUserIdentity, type UserIdentity } from "@/lib/identity";
+import { colorForSeed, generateUserIdentity, type UserIdentity } from "@/lib/identity";
 import styles from "./room.module.css";
 
 type Language = "javascript" | "python";
@@ -33,7 +34,15 @@ export default function RoomPage() {
   const [editorInstance, setEditorInstance] = useState<MonacoEditorNS.IStandaloneCodeEditor | null>(
     null
   );
-  const [identity] = useState<UserIdentity>(generateUserIdentity);
+  const { data: session, status: sessionStatus } = useSession();
+  const [anonymousIdentity] = useState<UserIdentity>(generateUserIdentity);
+  const identity: UserIdentity = useMemo(() => {
+    if (session?.user) {
+      const seed = session.user.email ?? session.user.name ?? "github-user";
+      return { name: session.user.name ?? "GitHub user", color: colorForSeed(seed) };
+    }
+    return anonymousIdentity;
+  }, [session, anonymousIdentity]);
   const [remoteUsers, setRemoteUsers] = useState<Record<number, UserIdentity>>({});
   const [copied, setCopied] = useState(false);
 
@@ -167,6 +176,25 @@ export default function RoomPage() {
           <button className={styles.runButton} onClick={handleRun} disabled={running}>
             {running ? "Running…" : "Run"}
           </button>
+          {sessionStatus === "authenticated" && session?.user ? (
+            <button
+              className={styles.authButton}
+              onClick={() => signOut()}
+              title={`Signed in as ${session.user.name ?? session.user.email}. Click to sign out.`}
+            >
+              {session.user.image && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img className={styles.avatar} src={session.user.image} alt="" />
+              )}
+              {session.user.name ?? "Signed in"}
+            </button>
+          ) : (
+            sessionStatus !== "loading" && (
+              <button className={styles.authButton} onClick={() => signIn("github")}>
+                Sign in with GitHub
+              </button>
+            )
+          )}
         </div>
       </header>
 

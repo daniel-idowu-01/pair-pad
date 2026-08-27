@@ -8,8 +8,7 @@ Built incrementally, milestone by milestone — see status below.
 - [x] **Milestone 1** — Single-user editor with sandboxed execution
 - [x] **Milestone 2** — Real-time sync (Yjs)
 - [x] **Milestone 3** — Presence (multiplayer cursors)
-- [~] **Milestone 4** — Rooms and persistence (routing + MongoDB done; GitHub
-  OAuth deferred — needs a GitHub OAuth App, see Auth below)
+- [x] **Milestone 4** — Rooms and persistence
 - [ ] Milestone 5 — Shared execution output + polish
 - [ ] Milestone 6 — Deploy and document
 
@@ -21,8 +20,9 @@ below), and MongoDB (for room persistence) runs in one too.
 
 ```bash
 npm install
-docker compose up -d   # starts MongoDB on localhost:27018
-npm run dev:all        # Next.js on :3000 + the collab server on :1234
+cp .env.local.example .env.local   # fill in AUTH_GITHUB_ID/SECRET, AUTH_SECRET — see Auth below
+docker compose up -d                # starts MongoDB on localhost:27018
+npm run dev:all                     # Next.js on :3000 + the collab server on :1234
 ```
 
 (or run `npm run dev` and `npm run dev:ws` in separate terminals.)
@@ -168,19 +168,45 @@ last-disconnect flush), reopened the same room URL in a fresh tab, and
 confirmed the exact same content loaded back — both by reading the live
 Monaco/Yjs state directly and by inspecting the row MongoDB actually stored.
 
-**Auth is not wired up yet.** GitHub OAuth (NextAuth.js) is still on the plan
-for this milestone, but creating the OAuth App it needs is something only
-the project owner can do on github.com — that's a pending decision, not an
-oversight.
+## Auth
+
+GitHub OAuth via [Auth.js v5](https://authjs.dev) (`next-auth@beta` — there
+is no stable v5 release yet, but it's the current standard for App Router;
+v4's App Router support is comparatively bolted-on). Signing in is optional,
+not a gate: the app is fully usable anonymously, and sign-in only upgrades
+*who you appear as* to other people in a room.
+
+- [src/auth.ts](src/auth.ts) configures the GitHub provider; env vars are
+  auto-inferred by name (`AUTH_GITHUB_ID`, `AUTH_GITHUB_SECRET`,
+  `AUTH_SECRET`) — see [.env.local.example](.env.local.example). Creating the
+  actual GitHub OAuth App (to get an ID/secret) has to happen on github.com
+  under the project owner's account; nothing here can do that step.
+- [src/app/api/auth/[...nextauth]/route.ts](<src/app/api/auth/[...nextauth]/route.ts>)
+  exposes the OAuth callback and session endpoints.
+- `layout.tsx` fetches the session server-side (`await auth()`) and hands it
+  to `<SessionProvider>` so the client never has to wait on a loading state
+  for a session that's already known.
+- The room page reads `useSession()`: signed in, the presence identity
+  becomes the GitHub display name plus a color *deterministically* derived
+  from the account (`colorForSeed` in
+  [src/lib/identity.ts](src/lib/identity.ts), a simple string hash into the
+  same fixed palette) — same person, same color, every session, instead of a
+  new random one each reload. Signed out, presence falls back to the
+  Milestone 3 anonymous identity untouched.
+
+Verified: the GitHub sign-in button redirects to `github.com`'s OAuth
+authorize page with the correct client id, callback URL
+(`/api/auth/callback/github`), and scopes, confirming the app-side wiring —
+completing an actual login needs a real GitHub session, which isn't
+something this environment can drive.
 
 ## Presence (multiplayer cursors)
 
-Each tab generates an ephemeral identity on load — a random name (e.g.
-"Swift Fox") and color from a fixed palette, see
-[src/lib/identity.ts](src/lib/identity.ts) — and publishes it to
-`provider.awareness.setLocalStateField("user", identity)`. There's no real
-account system to attach a name to yet; that's the GitHub OAuth piece of
-Milestone 4, not yet wired up (see Rooms and persistence, above).
+Each tab gets a display identity — a signed-in user's real GitHub name and a
+color derived from their account (see Auth, above), or for anonymous users a
+random name (e.g. "Swift Fox") and color from a fixed palette (see
+[src/lib/identity.ts](src/lib/identity.ts)) — published to
+`provider.awareness.setLocalStateField("user", identity)`.
 
 `MonacoBinding` already does most of the work: it publishes local
 cursor/selection changes to awareness automatically, and renders remote
@@ -190,8 +216,7 @@ selections/cursors as Monaco decorations tagged with per-client class names
 styling on their own.
 [src/app/room/[roomId]/page.tsx](src/app/room/%5BroomId%5D/page.tsx) listens
 for `awareness.on("change", ...)`, builds a `clientID -> {name, color}` map
-from
-the other connected clients' states, and renders one `<style>` tag with a
+from the other connected clients' states, and renders one `<style>` tag with a
 CSS rule per remote client (border color, selection background, and an
 `::after` pseudo-element carrying the name as literal `content`). Shared,
 non-client-specific rules (position, label shape) live in
@@ -223,7 +248,8 @@ you touch this code:**
   server (see Real-time sync, above)
 - **Rooms/persistence**: MongoDB, periodic Yjs snapshot-per-room (see Rooms
   and persistence, above)
+- **Auth**: GitHub OAuth via Auth.js v5 (`next-auth@beta`) — see Auth, above
 - **Execution**: direct per-run Docker containers (`node:20-alpine`,
   `python:3.12-alpine`) — see [src/lib/sandbox.ts](src/lib/sandbox.ts)
 
-GitHub OAuth and deployment land in later milestones.
+Deployment lands in a later milestone.
