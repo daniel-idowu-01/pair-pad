@@ -32,16 +32,39 @@ const PING_INTERVAL_MS = 30_000;
 const SAVE_DEBOUNCE_MS = 3_000;
 
 let documents = null; // Mongo collection, or null if persistence is unavailable
-try {
-  const client = new MongoClient(MONGODB_URI, { serverSelectionTimeoutMS: 5_000 });
-  await client.connect();
-  documents = client.db().collection("documents");
-  console.log(`Connected to MongoDB (${MONGODB_URI})`);
-} catch (err) {
-  console.warn(
-    `Could not connect to MongoDB (${MONGODB_URI}) — running without persistence. Rooms will reset when their last client disconnects. Error: ${err.message}`
-  );
+
+// Retried, not a single attempt: on a server reboot, Docker's own restart
+// policy brings the Mongo container back up independently of (and not
+// necessarily before) this process starting, so the first connection
+// attempt can legitimately lose that race. ~60s of retrying covers a normal
+// boot; after that, fall back to no-persistence rather than block forever.
+async function connectToMongo() {
+  const RETRY_DELAY_MS = 5_000;
+  const MAX_ATTEMPTS = 12;
+
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    try {
+      const client = new MongoClient(MONGODB_URI, { serverSelectionTimeoutMS: 5_000 });
+      await client.connect();
+      documents = client.db().collection("documents");
+      console.log(`Connected to MongoDB (${MONGODB_URI})`);
+      return;
+    } catch (err) {
+      if (attempt === MAX_ATTEMPTS) {
+        console.warn(
+          `Could not connect to MongoDB (${MONGODB_URI}) after ${MAX_ATTEMPTS} attempts — running without persistence. Rooms will reset when their last client disconnects. Error: ${err.message}`
+        );
+        return;
+      }
+      console.warn(
+        `MongoDB connection attempt ${attempt}/${MAX_ATTEMPTS} failed, retrying in ${RETRY_DELAY_MS}ms: ${err.message}`
+      );
+      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+    }
+  }
 }
+
+await connectToMongo();
 
 async function loadDocState(name) {
   if (!documents) return null;

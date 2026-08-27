@@ -3,6 +3,65 @@
 A browser-based, multiplayer code editor with live sandboxed execution.
 Built incrementally, milestone by milestone — see status below.
 
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Clients
+        A["Browser A<br/>Monaco + Yjs"]
+        B["Browser B<br/>Monaco + Yjs"]
+    end
+
+    subgraph Server["Single VM (see Deployment, below)"]
+        Next["Next.js app<br/>pages, /api/execute, /api/auth"]
+        WS["Collab WS server<br/>Yjs sync + awareness"]
+        Docker[("Docker Engine<br/>one container per run")]
+        Mongo[("MongoDB<br/>room snapshots")]
+    end
+
+    GH["GitHub OAuth"]
+
+    A <-- "HTTPS" --> Next
+    B <-- "HTTPS" --> Next
+    A <-- "WSS /collab/*" --> WS
+    B <-- "WSS /collab/*" --> WS
+    Next -- "docker run (per execution)" --> Docker
+    WS <--> Mongo
+    Next <--> GH
+```
+
+Client and collab-server traffic share one public origin — Caddy (see
+Deployment, below) proxies `/collab/*` to the WebSocket server and
+everything else to Next.js, so there's one hostname and one TLS certificate,
+not two separate services to point at. Locally, the same split exists but as
+two plain ports (`:3000` and `:1234`) with no proxy in front.
+
+**Why Yjs (CRDTs) over Operational Transformation.** Google Docs popularized
+OT: every edit is transformed against every other concurrent edit so all
+clients converge on the same result. It works, but the transform functions
+are a well-known source of subtle real-world bugs, and the model fundamentally
+wants a central server to serialize and transform operations in a specific
+order — which pushes toward an always-online, client-authoritative
+architecture. CRDTs take a different approach: operations are constructed so
+that merging two divergent copies of a document is commutative and
+deterministic *by construction*, regardless of arrival order or how long a
+client was offline. That's not an abstract preference here — it's directly
+why [server/collab-server.mjs](server/collab-server.mjs)'s `Room` class
+contains zero conflict-resolution logic; it just relays opaque binary
+updates and appends them to a `Y.Doc`, with all the actual merge logic
+living inside Yjs itself. It's also why the disconnect-handling verified in
+Milestone 5 (see "Shared execution output + polish", below) needed no
+special-case code: since edits apply locally regardless of connection state
+and only need to be *exchanged*, not *transformed*, with peers, offline-first
+editing falls out of the CRDT model for free rather than needing to be
+engineered. The tradeoff: a Yjs document can carry more over-the-wire and
+in-memory overhead than a raw OT operation log for very long edit histories
+(CRDTs generally retain some tombstone/metadata), and reasoning about CRDT
+internals from the outside is less intuitive than a linear op log. For a
+project this size, that trade is an easy one — a mature, well-tested library
+over hand-rolled conflict resolution, consistent with this project's stated
+preference for established libraries over reinventing sync.
+
 ## Status
 
 - [x] **Milestone 1** — Single-user editor with sandboxed execution
@@ -10,7 +69,8 @@ Built incrementally, milestone by milestone — see status below.
 - [x] **Milestone 3** — Presence (multiplayer cursors)
 - [x] **Milestone 4** — Rooms and persistence
 - [x] **Milestone 5** — Shared execution output + polish
-- [ ] Milestone 6 — Deploy and document
+- [~] **Milestone 6** — Deploy and document (docs done; deploy in progress —
+  see Deployment, below)
 
 ## Getting started
 
@@ -43,6 +103,46 @@ Mongo runs on host port **27018**, not the default 27017 — deliberately, to
 avoid colliding with any other local MongoDB instance already using 27017.
 Override with `MONGODB_URI` (read by
 [server/collab-server.mjs](server/collab-server.mjs)) if needed.
+
+## Deployment
+
+**Live demo:** _pending — see status above_.
+
+**Why one VM, not the Vercel/Fly/Atlas split the original plan called for.**
+The execution sandbox works by shelling out to `docker run` on the host
+running the Next.js process (see Security, below) — that's fundamentally
+incompatible with Vercel's serverless functions, which don't expose a Docker
+socket. The options were: (a) run everything on one VM with real Docker
+access, same architecture as local dev, no rewrite; (b) split hosting as
+originally planned but disable code execution in production; or (c) split
+hosting and rewrite the sandbox to call a cloud VM-per-execution API (e.g.
+Fly Machines) instead of local Docker. (a) was chosen — it keeps the actual
+security work that's the point of this project live in the deployed demo,
+with no rewrite risk.
+
+**Stack:** a single Ubuntu VM (DigitalOcean/Linode/Hetzner — provider
+doesn't matter, nothing here is provider-specific) running the Next.js app
+and the collab server as systemd services, MongoDB in Docker, and
+[Caddy](https://caddyserver.com/) as a reverse proxy that gets HTTPS
+automatically via Let's Encrypt — using an [sslip.io](https://sslip.io)
+address (`<ip-with-dashes>.sslip.io`, which just resolves to that IP) rather
+than a purchased domain, since this is a demo, not a product. Caddy proxies
+`/collab/*` to the WebSocket server and everything else to Next.js, so the
+whole app is served from one origin (see Architecture, above).
+
+Everything needed to stand this up lives in [deploy/](deploy/):
+- [setup-server.sh](deploy/setup-server.sh) — idempotent first-time
+  provisioning: installs Docker, Node.js, and Caddy; creates a dedicated
+  `pairpad` service user (in the `docker` group, so it can run the sandboxed
+  `docker run` calls without being root); clones the repo; builds; installs
+  and starts the systemd services; configures Caddy and the firewall
+  (only SSH + 80/443 reachable from outside — the app, collab, and Mongo
+  ports are all localhost-only).
+- [redeploy.sh](deploy/redeploy.sh) — pulls the latest commit, rebuilds, and
+  restarts both services, for every deploy after the first.
+- [Caddyfile](deploy/Caddyfile), [docker-compose.yml](deploy/docker-compose.yml),
+  and the two systemd unit files are the actual configs those scripts
+  install.
 
 ## Security
 

@@ -1,0 +1,5 @@
+# Shell scripts and systemd units run on a Linux server (see deploy/) — force
+# LF regardless of the checkout platform's core.autocrlf setting. CRLF line
+# endings break a shell script's shebang line ("bad interpreter" errors).
+*.sh text eol=lf
+deploy/* text eol=lf

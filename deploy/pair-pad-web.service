@@ -1,0 +1,17 @@
+[Unit]
+Description=pair pad - Next.js app
+After=network.target docker.service
+Requires=docker.service
+
+[Service]
+Type=simple
+User=pairpad
+Group=pairpad
+WorkingDirectory=/opt/pair-pad
+EnvironmentFile=/opt/pair-pad/.env.production
+ExecStart=/usr/bin/npm run start
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

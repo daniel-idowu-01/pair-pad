@@ -1,0 +1,14 @@
+services:
+  mongo:
+    image: mongo:8
+    container_name: pair-pad-mongo
+    restart: unless-stopped
+    ports:
+      # Bound to localhost only — the app and collab server run on this same
+      # host and talk to it over 127.0.0.1; Mongo is never exposed publicly.
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - mongo_data:/data/db
+
+volumes:
+  mongo_data:
