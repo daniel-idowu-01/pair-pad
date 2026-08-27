@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { useSession, signIn, signOut } from "next-auth/react";
 import Editor, { OnMount } from "@monaco-editor/react";
 import * as Y from "yjs";
@@ -64,8 +64,14 @@ export default function RoomPage() {
     null
   );
   const { data: session, status: sessionStatus } = useSession();
-  const [anonymousIdentity, setAnonymousIdentity] = useState<UserIdentity | null>(null);
+  // ?name=... lets a demo/screen-recording force a specific display name
+  // (see docs/demo-recording/) instead of a random one - deterministic from
+  // the URL itself, so unlike the random fallback below it's safe to compute
+  // synchronously without a hydration-mismatch risk.
+  const nameOverride = useSearchParams().get("name");
+  const [randomIdentity, setRandomIdentity] = useState<UserIdentity | null>(null);
   useEffect(() => {
+    if (nameOverride) return;
     // Deliberately generated after mount, not during the initial render: this
     // value gets rendered into the DOM (the user chip list, below), so it
     // must be identical between the server render and the client's hydration
@@ -78,8 +84,12 @@ export default function RoomPage() {
     // though the lint rule below generally (rightly) discourages
     // setState-in-effect.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setAnonymousIdentity(identityFromSeed(crypto.randomUUID()));
-  }, []);
+    setRandomIdentity(identityFromSeed(crypto.randomUUID()));
+  }, [nameOverride]);
+  const anonymousIdentity: UserIdentity | null = useMemo(() => {
+    if (nameOverride) return { name: nameOverride, color: colorForSeed(nameOverride) };
+    return randomIdentity;
+  }, [nameOverride, randomIdentity]);
   const identity: UserIdentity | null = useMemo(() => {
     if (session?.user) {
       const seed = session.user.email ?? session.user.name ?? "github-user";

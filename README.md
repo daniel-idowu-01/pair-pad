@@ -5,18 +5,20 @@ Built incrementally, milestone by milestone - see status below.
 
 ## Demo
 
-[docs/demo.mp4](docs/demo.mp4) - 75 seconds, two browser windows side by
-side, silent, no narration. Shows, in order: typing in one window landing
-live in the other with a visible presence cursor; running the code and
-watching the same "Running…" state and the same result appear in both;
-switching the language from the *other* window and watching everyone's
-syntax highlighting follow; running Python from there; copying the room
-link. Not staged - this is the actual app, actually doing the thing, driven
-by [docs/demo-recording/record-demo.mjs](docs/demo-recording/record-demo.mjs)
-(Playwright, choreographing both windows) while `ffmpeg` recorded the
-screen. That directory also has the window-foregrounding helper the
-recording needed and the exact commands used, in case this is worth
-re-running after a future milestone.
+[docs/demo.mp4](docs/demo.mp4) - 70 seconds, two browser windows (Chidi
+Okafor and Folake Adeyemi) side by side, silent, no narration. Shows, in
+order: typing in one window landing live in the other with a visible
+presence cursor; running the code and watching the same "Running…" state
+and the same result appear in both; switching the language from the *other*
+window and watching everyone's syntax highlighting follow; running Python
+from there; copying the room link. Not staged - this is the actual app,
+actually doing the thing, driven by
+[docs/demo-recording/record-demo.mjs](docs/demo-recording/record-demo.mjs)
+(Playwright, choreographing both windows, each opened with a `?name=`
+override so presence shows real names instead of the random anonymous ones)
+while `ffmpeg` recorded the screen. That directory also has the
+window-foregrounding helper the recording needed and the exact commands
+used, in case this is worth re-running after a future milestone.
 
 _(To get a GitHub-hosted playable embed instead of a repo file link: drag
 `docs/demo.mp4` into a GitHub issue or PR comment box, which uploads it to
@@ -334,7 +336,13 @@ Each tab gets a display identity - a signed-in user's real GitHub name and a
 color derived from their account (see Auth, above), or for anonymous users a
 random name (e.g. "Swift Fox") and color from a fixed palette (see
 [src/lib/identity.ts](src/lib/identity.ts)) - published to
-`provider.awareness.setLocalStateField("user", identity)`.
+`provider.awareness.setLocalStateField("user", identity)`. An anonymous
+visitor can also force a specific name with `?name=...` on the room URL
+(color still derived deterministically from that name) - not a real identity
+system, just an escape hatch for screen recordings (see
+[docs/demo-recording/](docs/demo-recording/)) so presence reads as real
+people instead of random adjective-animal pairs. Signed-in users always win
+over it; it only ever affects the anonymous fallback.
 
 `MonacoBinding` already does most of the work: it publishes local
 cursor/selection changes to awareness automatically, and renders remote

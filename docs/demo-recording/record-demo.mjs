@@ -27,7 +27,13 @@ import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 
-const ROOM_URL = process.env.DEMO_ROOM_URL ?? `http://localhost:3000/room/demo-${Date.now()}`;
+const ROOM_ID = process.env.DEMO_ROOM_ID ?? `demo-${Date.now()}`;
+const BASE_URL = `http://localhost:3000/room/${ROOM_ID}`;
+// ?name=... (see src/app/room/[roomId]/page.tsx) forces each window's
+// display name instead of a random one, so the presence chips/cursor labels
+// in the recording read as real people rather than "Swift Fox".
+const URL_A = `${BASE_URL}?name=${encodeURIComponent("Chidi Okafor")}`;
+const URL_B = `${BASE_URL}?name=${encodeURIComponent("Folake Adeyemi")}`;
 const FOREGROUND_SCRIPT = path.join(import.meta.dirname, "foreground-window.ps1");
 
 function sleep(ms) {
@@ -71,9 +77,9 @@ const pageA = contextA.pages()[0] ?? (await contextA.newPage());
 const pageB = contextB.pages()[0] ?? (await contextB.newPage());
 
 console.log("Navigating both windows to the room...");
-await pageA.goto(ROOM_URL, { waitUntil: "load" });
+await pageA.goto(URL_A, { waitUntil: "load" });
 await pageA.waitForSelector(".monaco-editor", { timeout: 30000 });
-await pageB.goto(ROOM_URL, { waitUntil: "load" });
+await pageB.goto(URL_B, { waitUntil: "load" });
 await pageB.waitForSelector(".monaco-editor", { timeout: 30000 });
 await sleep(1500);
 
