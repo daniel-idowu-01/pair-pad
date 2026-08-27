@@ -3,6 +3,27 @@
 A browser-based, multiplayer code editor with live sandboxed execution.
 Built incrementally, milestone by milestone — see status below.
 
+## Demo
+
+[docs/demo.mp4](docs/demo.mp4) — 75 seconds, two browser windows side by
+side, silent, no narration. Shows, in order: typing in one window landing
+live in the other with a visible presence cursor; running the code and
+watching the same "Running…" state and the same result appear in both;
+switching the language from the *other* window and watching everyone's
+syntax highlighting follow; running Python from there; copying the room
+link. Not staged — this is the actual app, actually doing the thing, driven
+by [docs/demo-recording/record-demo.mjs](docs/demo-recording/record-demo.mjs)
+(Playwright, choreographing both windows) while `ffmpeg` recorded the
+screen. That directory also has the window-foregrounding helper the
+recording needed and the exact commands used, in case this is worth
+re-running after a future milestone.
+
+_(To get a GitHub-hosted playable embed instead of a repo file link: drag
+`docs/demo.mp4` into a GitHub issue or PR comment box, which uploads it to
+GitHub's asset CDN and gives back a `github.com/user-attachments/assets/...`
+URL — swap that in above. That upload step needs the GitHub web UI, so it's
+a manual follow-up, not something done here.)
+
 ## Architecture
 
 ```mermaid
