@@ -1,6 +1,6 @@
 # Reverse proxy for pair pad. SITE_ADDRESS_PLACEHOLDER is substituted with
 # the real hostname (an sslip.io address, e.g. 203-0-113-42.sslip.io) by
-# deploy/setup-server.sh — Caddy then gets HTTPS for it automatically via
+# deploy/setup-server.sh - Caddy then gets HTTPS for it automatically via
 # Let's Encrypt, no manual cert handling.
 #
 # /collab/* goes to the standalone WebSocket server; handle_path strips the
@@ -8,7 +8,7 @@
 # public path differs from its local one (ws://localhost:1234/<roomId> here
 # becomes wss://SITE_ADDRESS/collab/<roomId> publicly). Everything else goes
 # to the Next.js app. Caddy's reverse_proxy handles WebSocket upgrades
-# automatically — no special config needed for that part.
+# automatically - no special config needed for that part.
 SITE_ADDRESS_PLACEHOLDER {
 	handle_path /collab/* {
 		reverse_proxy localhost:1234

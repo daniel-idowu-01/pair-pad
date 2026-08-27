@@ -7,7 +7,7 @@
  * client-side `WebsocketProvider` expects: two binary message types, sync
  * (doc updates) and awareness (presence).
  *
- * The room name is taken from the connection's URL path — `/room/<id>` on the
+ * The room name is taken from the connection's URL path - `/room/<id>` on the
  * Next.js side connects here as `ws://.../<id>`, so each shareable room link
  * maps to its own Y.Doc and its own row in MongoDB. A room's Y.Doc lives in
  * memory only while at least one client is connected; state is flushed to
@@ -52,7 +52,7 @@ async function connectToMongo() {
     } catch (err) {
       if (attempt === MAX_ATTEMPTS) {
         console.warn(
-          `Could not connect to MongoDB (${MONGODB_URI}) after ${MAX_ATTEMPTS} attempts — running without persistence. Rooms will reset when their last client disconnects. Error: ${err.message}`
+          `Could not connect to MongoDB (${MONGODB_URI}) after ${MAX_ATTEMPTS} attempts - running without persistence. Rooms will reset when their last client disconnects. Error: ${err.message}`
         );
         return;
       }
@@ -269,7 +269,7 @@ wss.on("connection", async (conn, req) => {
     if (room.conns.size === 0) {
       await room.flush();
       // A new client may have joined this room while the flush above was
-      // in flight — only evict if it's still actually empty.
+      // in flight - only evict if it's still actually empty.
       if (room.conns.size === 0) {
         rooms.delete(roomName);
       }

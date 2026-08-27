@@ -1,14 +1,14 @@
 /**
  * Drives two real browser windows side by side through a scripted tour of
- * the app, for recording a demo video. Doesn't touch the video itself —
+ * the app, for recording a demo video. Doesn't touch the video itself -
  * pair this with a screen recorder (ffmpeg's gdigrab on Windows is what
  * produced docs/demo.mp4; see the command in this file's header comment
  * below) running for the duration of the script.
  *
  * Requires: `npm install playwright-core` somewhere on the require path (or
  * run from a directory that has it), the app running locally
- * (`npm run dev:all`), and — since this positions/foregrounds real OS
- * windows — an actual Windows desktop session, not headless CI.
+ * (`npm run dev:all`), and - since this positions/foregrounds real OS
+ * windows - an actual Windows desktop session, not headless CI.
  *
  * Usage:
  *   node record-demo.mjs
@@ -48,7 +48,7 @@ function foreground(matchArg) {
 // launchPersistentContext, not chromium.launch() + newPage(): the latter can
 // open the new page in a second, unpositioned window while the window
 // actually sized/positioned via the launch args sits untouched on
-// about:blank — a real Playwright/Chromium quirk, not a typo. A persistent
+// about:blank - a real Playwright/Chromium quirk, not a typo. A persistent
 // context's first page reliably is the one visible in its launched window.
 const contextA = await chromium.launchPersistentContext(
   path.join(process.env.TEMP ?? process.env.TMPDIR ?? ".", "pair-pad-demo-profile-a"),
@@ -87,7 +87,7 @@ foreground("--window-position=0,0");
 console.log("READY_FOR_RECORDING");
 await sleep(1500);
 
-// Let both settle and fully sync before the "recorded" beats begin — also
+// Let both settle and fully sync before the "recorded" beats begin - also
 // gives a beat to see the connection dot and the two-person user list.
 await sleep(3000);
 
@@ -108,7 +108,7 @@ await pageA.click("text=Run");
 await pageA.waitForSelector("text=exit code:", { timeout: 15000 });
 await sleep(6000);
 
-// Beat 4: switch language from B — everyone's dropdown + highlighting follows.
+// Beat 4: switch language from B - everyone's dropdown + highlighting follows.
 await pageB.selectOption("select", "python");
 await sleep(2500);
 await pageB.click(".monaco-editor");

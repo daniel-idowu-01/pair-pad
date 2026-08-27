@@ -25,7 +25,7 @@ type ExecuteResponse = {
 };
 
 // Shared across every client in the room via a Y.Map on the same document
-// used for the code — running, the result, and who ran it all broadcast for
+// used for the code - running, the result, and who ran it all broadcast for
 // free through the sync infrastructure already in place, no separate
 // message type or server relay needed.
 type ExecutionState = {
@@ -70,8 +70,8 @@ export default function RoomPage() {
     // value gets rendered into the DOM (the user chip list, below), so it
     // must be identical between the server render and the client's hydration
     // render, or React's hydration check fails. useId() would satisfy that
-    // (tried first — see git history) but it's deterministic by render-tree
-    // position, so every fresh page load produces the *same* id — every
+    // (tried first, see git history) but it's deterministic by render-tree
+    // position, so every fresh page load produces the *same* id - every
     // anonymous visitor would get the identical name and color, defeating the
     // purpose of a distinguishable identity. A real random source, applied
     // only after hydration has already completed, is correct here even
@@ -139,7 +139,7 @@ export default function RoomPage() {
     // brand-new room.
     //
     // y-monaco statically imports the `monaco-editor` package, which touches
-    // `window` at module scope — it can only be loaded in the browser, never
+    // `window` at module scope - it can only be loaded in the browser, never
     // during Next.js's server render of this "use client" component.
     const syncPromise = new Promise<void>((resolve) => provider.once("sync", () => resolve()));
 
@@ -221,7 +221,7 @@ export default function RoomPage() {
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {
-      // Clipboard API unavailable (e.g. insecure context) — nothing to fall
+      // Clipboard API unavailable (e.g. insecure context) - nothing to fall
       // back to that's worth the complexity for a portfolio project.
     }
   }
@@ -246,7 +246,7 @@ export default function RoomPage() {
       )}
       <header className={styles.header}>
         <div className={styles.headerLeft}>
-          <span className={styles.title}>Pair Pad — Code</span>
+          <span className={styles.title}>Pair Pad - Code</span>
           <button className={styles.copyButton} onClick={handleCopyLink}>
             {copied ? "Copied!" : `Room: ${roomId}`}
           </button>
@@ -258,7 +258,7 @@ export default function RoomPage() {
                 ? "Connected"
                 : connectionStatus === "connecting"
                   ? "Connecting…"
-                  : "Disconnected — reconnecting…"
+                  : "Disconnected - reconnecting…"
             }
           />
           <div className={styles.userList}>
@@ -334,7 +334,7 @@ export default function RoomPage() {
             )}
             {execution.result && (
               <span className={styles.exitCode}>
-                exit code: {execution.result.exitCode ?? "—"}
+                exit code: {execution.result.exitCode ?? "-"}
                 {execution.result.timedOut && " (timed out)"}
               </span>
             )}

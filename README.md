@@ -1,17 +1,17 @@
-# pair pad — Collaborative Code Editor
+# pair pad - Collaborative Code Editor
 
 A browser-based, multiplayer code editor with live sandboxed execution.
-Built incrementally, milestone by milestone — see status below.
+Built incrementally, milestone by milestone - see status below.
 
 ## Demo
 
-[docs/demo.mp4](docs/demo.mp4) — 75 seconds, two browser windows side by
+[docs/demo.mp4](docs/demo.mp4) - 75 seconds, two browser windows side by
 side, silent, no narration. Shows, in order: typing in one window landing
 live in the other with a visible presence cursor; running the code and
 watching the same "Running…" state and the same result appear in both;
 switching the language from the *other* window and watching everyone's
 syntax highlighting follow; running Python from there; copying the room
-link. Not staged — this is the actual app, actually doing the thing, driven
+link. Not staged - this is the actual app, actually doing the thing, driven
 by [docs/demo-recording/record-demo.mjs](docs/demo-recording/record-demo.mjs)
 (Playwright, choreographing both windows) while `ffmpeg` recorded the
 screen. That directory also has the window-foregrounding helper the
@@ -21,7 +21,7 @@ re-running after a future milestone.
 _(To get a GitHub-hosted playable embed instead of a repo file link: drag
 `docs/demo.mp4` into a GitHub issue or PR comment box, which uploads it to
 GitHub's asset CDN and gives back a `github.com/user-attachments/assets/...`
-URL — swap that in above. That upload step needs the GitHub web UI, so it's
+URL - swap that in above. That upload step needs the GitHub web UI, so it's
 a manual follow-up, not something done here.)
 
 ## Architecture
@@ -51,7 +51,7 @@ flowchart LR
     Next <--> GH
 ```
 
-Client and collab-server traffic share one public origin — Caddy (see
+Client and collab-server traffic share one public origin - Caddy (see
 Deployment, below) proxies `/collab/*` to the WebSocket server and
 everything else to Next.js, so there's one hostname and one TLS certificate,
 not two separate services to point at. Locally, the same split exists but as
@@ -62,11 +62,11 @@ OT: every edit is transformed against every other concurrent edit so all
 clients converge on the same result. It works, but the transform functions
 are a well-known source of subtle real-world bugs, and the model fundamentally
 wants a central server to serialize and transform operations in a specific
-order — which pushes toward an always-online, client-authoritative
+order - which pushes toward an always-online, client-authoritative
 architecture. CRDTs take a different approach: operations are constructed so
 that merging two divergent copies of a document is commutative and
 deterministic *by construction*, regardless of arrival order or how long a
-client was offline. That's not an abstract preference here — it's directly
+client was offline. That's not an abstract preference here - it's directly
 why [server/collab-server.mjs](server/collab-server.mjs)'s `Room` class
 contains zero conflict-resolution logic; it just relays opaque binary
 updates and appends them to a `Y.Doc`, with all the actual merge logic
@@ -79,29 +79,29 @@ engineered. The tradeoff: a Yjs document can carry more over-the-wire and
 in-memory overhead than a raw OT operation log for very long edit histories
 (CRDTs generally retain some tombstone/metadata), and reasoning about CRDT
 internals from the outside is less intuitive than a linear op log. For a
-project this size, that trade is an easy one — a mature, well-tested library
+project this size, that trade is an easy one - a mature, well-tested library
 over hand-rolled conflict resolution, consistent with this project's stated
 preference for established libraries over reinventing sync.
 
 ## Status
 
-- [x] **Milestone 1** — Single-user editor with sandboxed execution
-- [x] **Milestone 2** — Real-time sync (Yjs)
-- [x] **Milestone 3** — Presence (multiplayer cursors)
-- [x] **Milestone 4** — Rooms and persistence
-- [x] **Milestone 5** — Shared execution output + polish
-- [~] **Milestone 6** — Deploy and document (docs done; deploy in progress —
+- [x] **Milestone 1** - Single-user editor with sandboxed execution
+- [x] **Milestone 2** - Real-time sync (Yjs)
+- [x] **Milestone 3** - Presence (multiplayer cursors)
+- [x] **Milestone 4** - Rooms and persistence
+- [x] **Milestone 5** - Shared execution output + polish
+- [~] **Milestone 6** - Deploy and document (docs done; deploy in progress -
   see Deployment, below)
 
 ## Getting started
 
 Requires [Docker Desktop](https://www.docker.com/products/docker-desktop/)
-running locally — code execution runs in Docker containers (see Security,
+running locally - code execution runs in Docker containers (see Security,
 below), and MongoDB (for room persistence) runs in one too.
 
 ```bash
 npm install
-cp .env.local.example .env.local   # fill in AUTH_GITHUB_ID/SECRET, AUTH_SECRET — see Auth below
+cp .env.local.example .env.local   # fill in AUTH_GITHUB_ID/SECRET, AUTH_SECRET - see Auth below
 docker compose up -d                # starts MongoDB on localhost:27018
 npm run dev:all                     # Next.js on :3000 + the collab server on :1234
 ```
@@ -109,7 +109,7 @@ npm run dev:all                     # Next.js on :3000 + the collab server on :1
 (or run `npm run dev` and `npm run dev:ws` in separate terminals.)
 
 Open [http://localhost:3000](http://localhost:3000), click **New room**, and
-open the room URL in a second tab — edits in one appear live in the other.
+open the room URL in a second tab - edits in one appear live in the other.
 Write JavaScript or Python in the editor, pick a language from the dropdown,
 and click **Run**. The `node:20-alpine` / `python:3.12-alpine` images are
 pulled automatically on first run if not already present; pull them ahead of
@@ -120,46 +120,46 @@ docker pull node:20-alpine
 docker pull python:3.12-alpine
 ```
 
-Mongo runs on host port **27018**, not the default 27017 — deliberately, to
+Mongo runs on host port **27018**, not the default 27017 - deliberately, to
 avoid colliding with any other local MongoDB instance already using 27017.
 Override with `MONGODB_URI` (read by
 [server/collab-server.mjs](server/collab-server.mjs)) if needed.
 
 ## Deployment
 
-**Live demo:** _pending — see status above_.
+**Live demo:** _pending - see status above_.
 
 **Why one VM, not the Vercel/Fly/Atlas split the original plan called for.**
 The execution sandbox works by shelling out to `docker run` on the host
-running the Next.js process (see Security, below) — that's fundamentally
+running the Next.js process (see Security, below) - that's fundamentally
 incompatible with Vercel's serverless functions, which don't expose a Docker
 socket. The options were: (a) run everything on one VM with real Docker
 access, same architecture as local dev, no rewrite; (b) split hosting as
 originally planned but disable code execution in production; or (c) split
 hosting and rewrite the sandbox to call a cloud VM-per-execution API (e.g.
-Fly Machines) instead of local Docker. (a) was chosen — it keeps the actual
+Fly Machines) instead of local Docker. (a) was chosen - it keeps the actual
 security work that's the point of this project live in the deployed demo,
 with no rewrite risk.
 
-**Stack:** a single Ubuntu VM (DigitalOcean/Linode/Hetzner — provider
+**Stack:** a single Ubuntu VM (DigitalOcean/Linode/Hetzner - provider
 doesn't matter, nothing here is provider-specific) running the Next.js app
 and the collab server as systemd services, MongoDB in Docker, and
 [Caddy](https://caddyserver.com/) as a reverse proxy that gets HTTPS
-automatically via Let's Encrypt — using an [sslip.io](https://sslip.io)
+automatically via Let's Encrypt - using an [sslip.io](https://sslip.io)
 address (`<ip-with-dashes>.sslip.io`, which just resolves to that IP) rather
 than a purchased domain, since this is a demo, not a product. Caddy proxies
 `/collab/*` to the WebSocket server and everything else to Next.js, so the
 whole app is served from one origin (see Architecture, above).
 
 Everything needed to stand this up lives in [deploy/](deploy/):
-- [setup-server.sh](deploy/setup-server.sh) — idempotent first-time
+- [setup-server.sh](deploy/setup-server.sh) - idempotent first-time
   provisioning: installs Docker, Node.js, and Caddy; creates a dedicated
   `pairpad` service user (in the `docker` group, so it can run the sandboxed
   `docker run` calls without being root); clones the repo; builds; installs
   and starts the systemd services; configures Caddy and the firewall
-  (only SSH + 80/443 reachable from outside — the app, collab, and Mongo
+  (only SSH + 80/443 reachable from outside - the app, collab, and Mongo
   ports are all localhost-only).
-- [redeploy.sh](deploy/redeploy.sh) — pulls the latest commit, rebuilds, and
+- [redeploy.sh](deploy/redeploy.sh) - pulls the latest commit, rebuilds, and
   restarts both services, for every deploy after the first.
 - [Caddyfile](deploy/Caddyfile), [docker-compose.yml](deploy/docker-compose.yml),
   and the two systemd unit files are the actual configs those scripts
@@ -171,28 +171,28 @@ Code execution is the part of this project that matters most from a security
 standpoint, so decisions here are called out explicitly rather than buried in
 code comments.
 
-**Execution sandbox — one ephemeral Docker container per run, self-managed.**
+**Execution sandbox - one ephemeral Docker container per run, self-managed.**
 [src/lib/sandbox.ts](src/lib/sandbox.ts) writes submitted code to a temp file
 and runs it via `docker run` in a fresh, locked-down container:
 - No `eval`, no `child_process.exec` on user input. Code is written to a file
   and bind-mounted read-only; it's never interpolated into a shell string,
   and `child_process.spawn` is called with an argument array (no shell).
-- `--network none` — no outbound network access from inside the container.
+- `--network none` - no outbound network access from inside the container.
   Verified manually: a sandboxed process attempting an HTTP request fails
   with a connection error.
-- `--memory=128m --memory-swap=128m --cpus=0.5 --pids-limit=64` — hard
+- `--memory=128m --memory-swap=128m --cpus=0.5 --pids-limit=64` - hard
   resource ceilings. Verified: a process that tries to allocate 500MB is
   OOM-killed (exit code 137) well before it can affect the host.
 - `--read-only` root filesystem with a small `--tmpfs /tmp` for scratch
-  space — the container can't persist or tamper with anything.
-- `--cap-drop ALL --security-opt no-new-privileges` — no Linux capabilities,
+  space - the container can't persist or tamper with anything.
+- `--cap-drop ALL --security-opt no-new-privileges` - no Linux capabilities,
   no privilege escalation inside the container.
 - A wall-clock timeout (5s) enforced from both sides: our own `setTimeout`
   force-removes the container by name (`docker rm -f`) *and* kills the
   `docker run` client process, so a hung container can't hang our server.
   Verified: an infinite loop is killed at ~5s with `timedOut: true` in the
   response, and no orphaned container is left behind under load, including 5
-  concurrent timeouts fired at once — `docker rm -f`, not `docker kill`,
+  concurrent timeouts fired at once - `docker rm -f`, not `docker kill`,
   matters here: under load a container can still be in the `Created` state
   (never actually started) when the timeout fires, and `docker kill` only
   works on a *running* container, silently no-op-ing and leaving it orphaned.
@@ -206,7 +206,7 @@ and runs it via `docker run` in a fresh, locked-down container:
 [Piston](https://github.com/engineer-man/piston)'s public hosted API. That
 turned out to be dead: as of Feb 2026 the public `emkc.org` endpoint is
 whitelist-only and rejects all execution requests with 401. The next attempt
-was self-hosting Piston's own engine via Docker — but Piston's sandboxer
+was self-hosting Piston's own engine via Docker - but Piston's sandboxer
 (`isolate`) requires cgroup v2, which this machine's Docker Desktop / WSL2
 setup doesn't expose (confirmed: `cgroup on ... type cgroup` mount, not
 `cgroup2`), and fixing that means reconfiguring WSL2 system-wide and
@@ -222,20 +222,20 @@ external service.
 - `code` is capped at 20,000 characters before it's ever written to disk
   ([src/app/api/execute/route.ts](src/app/api/execute/route.ts)).
 - `language` is restricted to an allow-list (`javascript`, `python`) that
-  maps to a fixed, known Docker image — no arbitrary image/language strings
+  maps to a fixed, known Docker image - no arbitrary image/language strings
   reach `docker run`.
 - Output is capped at 100,000 characters while it's being read, not just
   truncated afterward, so a process that floods stdout can't grow our
   server's memory unbounded.
 - Requests are rate-limited per client IP (10 runs/minute) via an in-memory
   sliding window ([src/lib/rateLimit.ts](src/lib/rateLimit.ts)). This is a
-  single-process limiter — it resets on redeploy and doesn't coordinate
+  single-process limiter - it resets on redeploy and doesn't coordinate
   across multiple server instances. That's acceptable for a single-instance
   deployment; a horizontally-scaled deployment would need a shared store
   (e.g. Redis) instead.
 
 **Known limitation to revisit:** this all assumes the Next.js server itself
-has trusted access to the Docker socket/daemon — appropriate for a
+has trusted access to the Docker socket/daemon - appropriate for a
 single-tenant local/portfolio deployment, but in a multi-tenant production
 setting you'd want the execution service running as a separate, minimally
 privileged component rather than sharing a process with the web server.
@@ -246,12 +246,12 @@ privileged component rather than sharing a process with the web server.
 Yjs document to the Monaco model via `y-monaco`'s `MonacoBinding`, connected
 through `y-websocket`'s `WebsocketProvider` to the standalone server in
 [server/collab-server.mjs](server/collab-server.mjs). Editor content is a
-CRDT (`Y.Text`), not React state — edits from any connected client merge in
+CRDT (`Y.Text`), not React state - edits from any connected client merge in
 automatically, without last-write-wins conflicts.
 
 The server itself is a small custom implementation of Yjs's wire protocol
 (`y-protocols/sync` + `y-protocols/awareness` over `ws`), not `y-websocket`'s
-old bundled server — as of `y-websocket@3`, that helper (`bin/utils.js`) was
+old bundled server - as of `y-websocket@3`, that helper (`bin/utils.js`) was
 dropped from the package, so there was nothing left to import.
 
 **Binding/seeding is sequenced, not just parallel `.then()`s.** Early on,
@@ -269,36 +269,36 @@ through the binding before the seed decision is already made.
 Every room is a URL: `/room/<id>`. The landing page
 ([src/app/page.tsx](src/app/page.tsx)) either generates a short id
 (`nanoid(8)`) for **New room**, or takes a pasted code to join an existing
-one. The room id *is* the Yjs document name — passed straight through to
+one. The room id *is* the Yjs document name - passed straight through to
 `WebsocketProvider` client-side and used as the WebSocket connection path
-server-side — so there's no separate room registry to keep in sync.
+server-side - so there's no separate room registry to keep in sync.
 
 Persistence is periodic snapshots, not `y-mongodb-provider`'s append-only
-update log — this server implements the Yjs wire protocol itself (see
+update log - this server implements the Yjs wire protocol itself (see
 above), so a snapshot-per-room approach fits its existing `Room` class
 directly, whereas the adapter expects to plug into the *old* `y-websocket`
 server's persistence hook, which doesn't exist here. Each `Room`
 (`server/collab-server.mjs`) debounces a save 3s after its last update, and
-unconditionally flushes on its last client disconnecting — at which point
+unconditionally flushes on its last client disconnecting - at which point
 the `Y.Doc` is evicted from memory. The next client to open that room id
 triggers a fresh `Room`, which loads and applies the persisted state (if
-any) *before* any client is allowed to see or edit it — room creation and
+any) *before* any client is allowed to see or edit it - room creation and
 loading share one `Map<string, Promise<Room>>`, so two people opening a
 brand-new room at the same instant can't both decide to create it and race
 each other's Mongo writes.
 
 If MongoDB is unreachable at startup, the server logs a warning and runs
-with persistence disabled rather than refusing to start — live collaboration
+with persistence disabled rather than refusing to start - live collaboration
 (Milestones 2-3) still works, rooms just don't survive everyone leaving.
 
 Verified: created a room, typed into it, closed every tab (triggering the
 last-disconnect flush), reopened the same room URL in a fresh tab, and
-confirmed the exact same content loaded back — both by reading the live
+confirmed the exact same content loaded back - both by reading the live
 Monaco/Yjs state directly and by inspecting the row MongoDB actually stored.
 
 ## Auth
 
-GitHub OAuth via [Auth.js v5](https://authjs.dev) (`next-auth@beta` — there
+GitHub OAuth via [Auth.js v5](https://authjs.dev) (`next-auth@beta` - there
 is no stable v5 release yet, but it's the current standard for App Router;
 v4's App Router support is comparatively bolted-on). Signing in is optional,
 not a gate: the app is fully usable anonymously, and sign-in only upgrades
@@ -306,7 +306,7 @@ not a gate: the app is fully usable anonymously, and sign-in only upgrades
 
 - [src/auth.ts](src/auth.ts) configures the GitHub provider; env vars are
   auto-inferred by name (`AUTH_GITHUB_ID`, `AUTH_GITHUB_SECRET`,
-  `AUTH_SECRET`) — see [.env.local.example](.env.local.example). Creating the
+  `AUTH_SECRET`) - see [.env.local.example](.env.local.example). Creating the
   actual GitHub OAuth App (to get an ID/secret) has to happen on github.com
   under the project owner's account; nothing here can do that step.
 - [src/app/api/auth/[...nextauth]/route.ts](<src/app/api/auth/[...nextauth]/route.ts>)
@@ -318,29 +318,29 @@ not a gate: the app is fully usable anonymously, and sign-in only upgrades
   becomes the GitHub display name plus a color *deterministically* derived
   from the account (`colorForSeed` in
   [src/lib/identity.ts](src/lib/identity.ts), a simple string hash into the
-  same fixed palette) — same person, same color, every session, instead of a
+  same fixed palette) - same person, same color, every session, instead of a
   new random one each reload. Signed out, presence falls back to the
   Milestone 3 anonymous identity untouched.
 
 Verified: the GitHub sign-in button redirects to `github.com`'s OAuth
 authorize page with the correct client id, callback URL
-(`/api/auth/callback/github`), and scopes, confirming the app-side wiring —
+(`/api/auth/callback/github`), and scopes, confirming the app-side wiring -
 completing an actual login needs a real GitHub session, which isn't
 something this environment can drive.
 
 ## Presence (multiplayer cursors)
 
-Each tab gets a display identity — a signed-in user's real GitHub name and a
+Each tab gets a display identity - a signed-in user's real GitHub name and a
 color derived from their account (see Auth, above), or for anonymous users a
 random name (e.g. "Swift Fox") and color from a fixed palette (see
-[src/lib/identity.ts](src/lib/identity.ts)) — published to
+[src/lib/identity.ts](src/lib/identity.ts)) - published to
 `provider.awareness.setLocalStateField("user", identity)`.
 
 `MonacoBinding` already does most of the work: it publishes local
 cursor/selection changes to awareness automatically, and renders remote
 selections/cursors as Monaco decorations tagged with per-client class names
 (`yRemoteSelection-<clientID>`, `yRemoteSelectionHead-<clientID>`). What it
-*doesn't* do is supply a color or name label — those class names carry no
+*doesn't* do is supply a color or name label - those class names carry no
 styling on their own.
 [src/app/room/[roomId]/page.tsx](src/app/room/%5BroomId%5D/page.tsx) listens
 for `awareness.on("change", ...)`, builds a `clientID -> {name, color}` map
@@ -348,7 +348,7 @@ from the other connected clients' states, and renders one `<style>` tag with a
 CSS rule per remote client (border color, selection background, and an
 `::after` pseudo-element carrying the name as literal `content`). Shared,
 non-client-specific rules (position, label shape) live in
-[globals.css](src/app/globals.css) — they have to be plain global CSS, not
+[globals.css](src/app/globals.css) - they have to be plain global CSS, not
 CSS Modules, since Monaco's decorations live outside React's DOM and the
 class names come from `y-monaco` verbatim.
 
@@ -363,7 +363,7 @@ you touch this code:**
   `@monaco-editor/react`) blocks that exact path. Fixed with a Turbopack
   `resolveAlias` in [next.config.ts](next.config.ts) rather than pinning an
   older `monaco-editor` version.
-- `y-monaco` (and therefore `monaco-editor`) can only load in the browser —
+- `y-monaco` (and therefore `monaco-editor`) can only load in the browser -
   it touches `window` at module scope, which crashes Next.js's server render
   of "use client" components. Fixed by dynamically `import()`-ing `y-monaco`
   inside a `useEffect`, never at module top level.
@@ -373,7 +373,7 @@ you touch this code:**
   client different values for the *same* render, which fails React's
   hydration check the moment that value shows up in markup rather than only
   being used internally (as it was pre-M5, for awareness). The fix isn't
-  `useId()` — tried first, but it's deterministic by render-tree position, so
+  `useId()` - tried first, but it's deterministic by render-tree position, so
   every fresh page load produces the identical id and every anonymous
   visitor would get the same name/color, defeating the point. The actual fix:
   start with `null`, generate a real random identity in a `useEffect` (after
@@ -383,12 +383,12 @@ you touch this code:**
 ## Shared execution output + polish
 
 Running code, its result, and the currently-selected language are shared
-room state, not local UI state — stored as a `Y.Map` (`ydoc.getMap("execution")`)
+room state, not local UI state - stored as a `Y.Map` (`ydoc.getMap("execution")`)
 on the *same* document used for the code text. Clicking
 **Run** anywhere in a room writes `status: "running"` (and who ran it) into
 that map; every connected client observes the map and re-renders from it, so
 everyone sees the same "Running…" state and, once the sandboxed execution
-finishes, the same output — for free, through the sync infrastructure
+finishes, the same output - for free, through the sync infrastructure
 already built for Milestone 2, no new message type or server relay required.
 The same map also holds `language`, so switching JavaScript/Python updates
 everyone's dropdown and syntax highlighting together, rather than each
@@ -397,7 +397,7 @@ language.
 
 Also added: a connection-status dot (`provider.on("status", ...)`, green/
 amber/red) and a row of colored initials for everyone currently in the room
-(self plus `awareness`'s remote states) — the "who's here" list explicitly
+(self plus `awareness`'s remote states) - the "who's here" list explicitly
 deferred from Milestone 3.
 
 **Disconnects are graceful by construction, not by special-casing.** Yjs is
@@ -409,7 +409,7 @@ connection state *visible* (the status dot). Verified by killing the collab
 server mid-session: the dot turns red then amber (reconnect attempts, logged
 as expected `ERR_CONNECTION_REFUSED` console messages), typing still works
 and lands correctly in the model the whole time, and everything resyncs
-automatically once the server comes back — turns green again with no
+automatically once the server comes back - turns green again with no
 manual reconnect and no data loss.
 
 ## Tech stack
@@ -420,8 +420,8 @@ manual reconnect and no data loss.
   server (see Real-time sync, above)
 - **Rooms/persistence**: MongoDB, periodic Yjs snapshot-per-room (see Rooms
   and persistence, above)
-- **Auth**: GitHub OAuth via Auth.js v5 (`next-auth@beta`) — see Auth, above
+- **Auth**: GitHub OAuth via Auth.js v5 (`next-auth@beta`) - see Auth, above
 - **Execution**: direct per-run Docker containers (`node:20-alpine`,
-  `python:3.12-alpine`) — see [src/lib/sandbox.ts](src/lib/sandbox.ts)
+  `python:3.12-alpine`) - see [src/lib/sandbox.ts](src/lib/sandbox.ts)
 
 Deployment lands in a later milestone.

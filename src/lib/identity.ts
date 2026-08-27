@@ -1,7 +1,7 @@
 /**
  * Display identity used for presence (cursor labels, colors). Both signed-in
  * and anonymous users get an identity *deterministically* derived from a seed
- * string, rather than Math.random() directly — a component that renders its
+ * string, rather than Math.random() directly - a component that renders its
  * own identity into the DOM (the active-user chip list) needs the same value
  * on the server render and the client hydration render, or React's hydration
  * check fails. Signed-in users seed from their account (stable across

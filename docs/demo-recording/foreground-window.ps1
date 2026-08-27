@@ -2,7 +2,7 @@
 # of its process command line (e.g. a --window-position=X,Y launch arg).
 #
 # Needed because ffmpeg's gdigrab desktop capture only shows whatever's
-# actually on top on screen — a browser window launched in the background
+# actually on top on screen - a browser window launched in the background
 # (e.g. behind an editor/IDE window) won't appear in the recording even
 # though Playwright can drive it fine. gdigrab's alternative per-window
 # capture mode (`-i title=...`) was tried and rejected: it uses legacy GDI

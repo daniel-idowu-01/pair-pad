@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# pair pad — fresh Ubuntu server setup. Run as root (or via sudo) on a clean
+# pair pad - fresh Ubuntu server setup. Run as root (or via sudo) on a clean
 # Ubuntu 22.04/24.04 box. Installs Docker Engine, Node.js, and Caddy; creates
 # a dedicated non-root service user (in the docker group, so it can run the
 # sandboxed `docker run` calls sandbox.ts makes); clones/builds the app; and
@@ -13,7 +13,7 @@
 #   SITE_ADDRESS        e.g. 203-0-113-42.sslip.io (no https://, no path)
 #   AUTH_GITHUB_ID
 #   AUTH_GITHUB_SECRET
-#   AUTH_SECRET         a random string — `openssl rand -base64 33`
+#   AUTH_SECRET         a random string - `openssl rand -base64 33`
 #
 # Usage:
 #   REPO_URL=... SITE_ADDRESS=... AUTH_GITHUB_ID=... AUTH_GITHUB_SECRET=... AUTH_SECRET=... \
@@ -111,7 +111,7 @@ echo "==> Configuring Caddy"
 sed "s/SITE_ADDRESS_PLACEHOLDER/$SITE_ADDRESS/" deploy/Caddyfile > /etc/caddy/Caddyfile
 systemctl reload caddy 2>/dev/null || systemctl restart caddy
 
-echo "==> Firewall (SSH + HTTP/HTTPS only — app/collab/Mongo ports stay unreachable from outside)"
+echo "==> Firewall (SSH + HTTP/HTTPS only - app/collab/Mongo ports stay unreachable from outside)"
 ufw allow OpenSSH
 ufw allow 80/tcp
 ufw allow 443/tcp
