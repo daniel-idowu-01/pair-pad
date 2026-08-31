@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
-import { useSession, signIn, signOut } from "next-auth/react";
+import { useSession } from "next-auth/react";
 import Editor, { OnMount } from "@monaco-editor/react";
 import * as Y from "yjs";
 import { WebsocketProvider } from "y-websocket";
@@ -56,6 +56,12 @@ function readExecutionState(map: Y.Map<unknown>): ExecutionState {
 
 type ConnectionStatus = "connecting" | "connected" | "disconnected";
 
+// GitHub sign-in (next-auth) is still wired up below but not offered in the
+// UI right now - postponed until there's an actual use for a real account
+// (room ownership, history, etc.). Until then this is the primary identity
+// mechanism: pick a name once, remember it on this device.
+const NAME_STORAGE_KEY = "pairpad:display-name";
+
 export default function RoomPage() {
   const params = useParams<{ roomId: string }>();
   const roomId = params.roomId;
@@ -63,33 +69,50 @@ export default function RoomPage() {
   const [editorInstance, setEditorInstance] = useState<MonacoEditorNS.IStandaloneCodeEditor | null>(
     null
   );
-  const { data: session, status: sessionStatus } = useSession();
+  const { data: session } = useSession();
   // ?name=... lets a demo/screen-recording force a specific display name
-  // (see docs/demo-recording/) instead of a random one - deterministic from
-  // the URL itself, so unlike the random fallback below it's safe to compute
-  // synchronously without a hydration-mismatch risk.
+  // (see docs/demo-recording/) instead of prompting - deterministic from the
+  // URL itself, so unlike localStorage below it's safe to read synchronously
+  // without a hydration-mismatch risk.
   const nameOverride = useSearchParams().get("name");
-  const [randomIdentity, setRandomIdentity] = useState<UserIdentity | null>(null);
+
+  // undefined = haven't checked localStorage yet (avoids flashing the name
+  // prompt for a frame before we've had a chance to look); null = checked,
+  // nothing stored - prompt for one; string = a name is stored, use it.
+  const [storedName, setStoredName] = useState<string | null | undefined>(undefined);
   useEffect(() => {
     if (nameOverride) return;
-    // Deliberately generated after mount, not during the initial render: this
-    // value gets rendered into the DOM (the user chip list, below), so it
-    // must be identical between the server render and the client's hydration
-    // render, or React's hydration check fails. useId() would satisfy that
-    // (tried first, see git history) but it's deterministic by render-tree
-    // position, so every fresh page load produces the *same* id - every
-    // anonymous visitor would get the identical name and color, defeating the
-    // purpose of a distinguishable identity. A real random source, applied
-    // only after hydration has already completed, is correct here even
-    // though the lint rule below generally (rightly) discourages
-    // setState-in-effect.
+    // localStorage doesn't exist during SSR at all (unlike Math.random(),
+    // which just gives a different value, reading it there throws) - has to
+    // be deferred to an effect, same as the earlier random-identity fix this
+    // replaces (see git history) had to be.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setRandomIdentity(identityFromSeed(crypto.randomUUID()));
+    setStoredName(localStorage.getItem(NAME_STORAGE_KEY));
   }, [nameOverride]);
+
+  const [manualRename, setManualRename] = useState(false);
+  const showNamePrompt = !nameOverride && !session?.user && (storedName === null || manualRename);
+
+  function saveName(rawName: string) {
+    const trimmed = rawName.trim().slice(0, 40);
+    if (!trimmed) return;
+    localStorage.setItem(NAME_STORAGE_KEY, trimmed);
+    setStoredName(trimmed);
+    setManualRename(false);
+  }
+
+  function pickRandomName() {
+    const randomName = identityFromSeed(crypto.randomUUID()).name;
+    localStorage.setItem(NAME_STORAGE_KEY, randomName);
+    setStoredName(randomName);
+    setManualRename(false);
+  }
+
   const anonymousIdentity: UserIdentity | null = useMemo(() => {
     if (nameOverride) return { name: nameOverride, color: colorForSeed(nameOverride) };
-    return randomIdentity;
-  }, [nameOverride, randomIdentity]);
+    if (storedName) return { name: storedName, color: colorForSeed(storedName) };
+    return null;
+  }, [nameOverride, storedName]);
   const identity: UserIdentity | null = useMemo(() => {
     if (session?.user) {
       const seed = session.user.email ?? session.user.name ?? "github-user";
@@ -104,13 +127,27 @@ export default function RoomPage() {
 
   const ydocRef = useRef<Y.Doc | null>(null);
   const yExecutionRef = useRef<Y.Map<unknown> | null>(null);
+  const providerRef = useRef<WebsocketProvider | null>(null);
+  const identityRef = useRef<UserIdentity | null>(null);
 
   const handleEditorMount: OnMount = (editor) => {
     setEditorInstance(editor);
   };
 
+  // Pushes every identity change (initial resolution, or a manual rename)
+  // straight into awareness, without needing to tear down and recreate the
+  // whole connection just because the display name or color changed - kept
+  // as a ref for the connection effect below to read at connect time, since
+  // that effect intentionally does NOT depend on identity (see there).
   useEffect(() => {
-    if (!editorInstance || !roomId || !identity) return;
+    identityRef.current = identity;
+    if (identity) {
+      providerRef.current?.awareness.setLocalStateField("user", identity);
+    }
+  }, [identity]);
+
+  useEffect(() => {
+    if (!editorInstance || !roomId) return;
 
     let cancelled = false;
     const ydoc = new Y.Doc();
@@ -119,9 +156,12 @@ export default function RoomPage() {
     const yExecution = ydoc.getMap("execution");
     ydocRef.current = ydoc;
     yExecutionRef.current = yExecution;
+    providerRef.current = provider;
     let binding: InstanceType<typeof import("y-monaco").MonacoBinding> | undefined;
 
-    provider.awareness.setLocalStateField("user", identity);
+    if (identityRef.current) {
+      provider.awareness.setLocalStateField("user", identityRef.current);
+    }
     provider.on("status", ({ status }: { status: ConnectionStatus }) => setConnectionStatus(status));
 
     const updateRemoteUsers = () => {
@@ -177,8 +217,9 @@ export default function RoomPage() {
       ydoc.destroy();
       ydocRef.current = null;
       yExecutionRef.current = null;
+      providerRef.current = null;
     };
-  }, [editorInstance, identity, roomId]);
+  }, [editorInstance, roomId]);
 
   function handleLanguageChange(next: Language) {
     const ydoc = ydocRef.current;
@@ -241,6 +282,54 @@ export default function RoomPage() {
 
   return (
     <div className={styles.container}>
+      {showNamePrompt && (
+        <div className={styles.modalOverlay}>
+          <form
+            className={styles.modalCard}
+            onSubmit={(e) => {
+              e.preventDefault();
+              const value = new FormData(e.currentTarget).get("name");
+              if (typeof value === "string") saveName(value);
+            }}
+          >
+            <h2 className={styles.modalTitle}>
+              {manualRename ? "Change your name" : "What should we call you?"}
+            </h2>
+            {!manualRename && (
+              <p className={styles.modalSubtitle}>
+                Shown to others in this room. Saved on this device so you won&apos;t be asked again.
+              </p>
+            )}
+            <input
+              name="name"
+              className={styles.modalInput}
+              defaultValue={storedName ?? ""}
+              autoFocus
+              required
+              maxLength={40}
+              placeholder="e.g. Ada Lovelace"
+            />
+            <div className={styles.modalActions}>
+              {manualRename ? (
+                <button
+                  type="button"
+                  className={styles.modalSecondaryButton}
+                  onClick={() => setManualRename(false)}
+                >
+                  Cancel
+                </button>
+              ) : (
+                <button type="button" className={styles.modalSecondaryButton} onClick={pickRandomName}>
+                  Use a random name
+                </button>
+              )}
+              <button type="submit" className={styles.modalPrimaryButton}>
+                {manualRename ? "Save" : "Continue"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
       {Object.keys(remoteUsers).length > 0 && (
         <style>
           {Object.entries(remoteUsers)
@@ -272,19 +361,23 @@ export default function RoomPage() {
             }
           />
           <div className={styles.userList}>
-            {activeUsers.map((user, i) => (
-              <span
-                key={i}
-                className={styles.userChip}
-                style={{ backgroundColor: user.color }}
-                title={user.name}
-              >
-                {user.name
-                  .split(" ")
-                  .map((w) => w[0])
-                  .join("")}
-              </span>
-            ))}
+            {activeUsers.map((user, i) => {
+              const isSelf = i === 0 && !session?.user;
+              return (
+                <span
+                  key={i}
+                  className={styles.userChip}
+                  style={{ backgroundColor: user.color, cursor: isSelf ? "pointer" : undefined }}
+                  title={isSelf ? `${user.name} (click to change your name)` : user.name}
+                  onClick={isSelf ? () => setManualRename(true) : undefined}
+                >
+                  {user.name
+                    .split(" ")
+                    .map((w) => w[0])
+                    .join("")}
+                </span>
+              );
+            })}
           </div>
         </div>
         <div className={styles.controls}>

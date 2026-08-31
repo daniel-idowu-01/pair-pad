@@ -302,47 +302,56 @@ Monaco/Yjs state directly and by inspecting the row MongoDB actually stored.
 
 GitHub OAuth via [Auth.js v5](https://authjs.dev) (`next-auth@beta` - there
 is no stable v5 release yet, but it's the current standard for App Router;
-v4's App Router support is comparatively bolted-on). Signing in is optional,
-not a gate: the app is fully usable anonymously, and sign-in only upgrades
-*who you appear as* to other people in a room.
+v4's App Router support is comparatively bolted-on) is built and working
+([src/auth.ts](src/auth.ts),
+[src/app/api/auth/[...nextauth]/route.ts](<src/app/api/auth/[...nextauth]/route.ts>),
+`layout.tsx` fetching the session server-side and handing it to
+`<SessionProvider>`) but **the sign-in button is currently commented out of
+the UI**, not removed. A real account only earns its keep once there's
+something to actually attach to it - room ownership, history, that kind of
+thing - and building that is being postponed rather than rushed just to
+have a working OAuth flow. Name-based identity (below) covers what's needed
+right now: it's what actually shows up in a room today.
 
-- [src/auth.ts](src/auth.ts) configures the GitHub provider; env vars are
-  auto-inferred by name (`AUTH_GITHUB_ID`, `AUTH_GITHUB_SECRET`,
-  `AUTH_SECRET`) - see [.env.local.example](.env.local.example). Creating the
-  actual GitHub OAuth App (to get an ID/secret) has to happen on github.com
-  under the project owner's account; nothing here can do that step.
-- [src/app/api/auth/[...nextauth]/route.ts](<src/app/api/auth/[...nextauth]/route.ts>)
-  exposes the OAuth callback and session endpoints.
-- `layout.tsx` fetches the session server-side (`await auth()`) and hands it
-  to `<SessionProvider>` so the client never has to wait on a loading state
-  for a session that's already known.
-- The room page reads `useSession()`: signed in, the presence identity
-  becomes the GitHub display name plus a color *deterministically* derived
-  from the account (`colorForSeed` in
-  [src/lib/identity.ts](src/lib/identity.ts), a simple string hash into the
-  same fixed palette) - same person, same color, every session, instead of a
-  new random one each reload. Signed out, presence falls back to the
-  Milestone 3 anonymous identity untouched.
-
-Verified: the GitHub sign-in button redirects to `github.com`'s OAuth
-authorize page with the correct client id, callback URL
-(`/api/auth/callback/github`), and scopes, confirming the app-side wiring -
-completing an actual login needs a real GitHub session, which isn't
-something this environment can drive.
+If re-enabled, the priority order is unchanged: a signed-in GitHub session
+always wins, with its name and a color *deterministically* derived from the
+account (`colorForSeed` in [src/lib/identity.ts](src/lib/identity.ts)) -
+same person, same color, every session. Verified (while the button was
+still live): the sign-in redirect reaches `github.com`'s OAuth authorize
+page with the correct client id, callback URL
+(`/api/auth/callback/github`), and scopes.
 
 ## Presence (multiplayer cursors)
 
-Each tab gets a display identity - a signed-in user's real GitHub name and a
-color derived from their account (see Auth, above), or for anonymous users a
-random name (e.g. "Swift Fox") and color from a fixed palette (see
-[src/lib/identity.ts](src/lib/identity.ts)) - published to
-`provider.awareness.setLocalStateField("user", identity)`. An anonymous
-visitor can also force a specific name with `?name=...` on the room URL
-(color still derived deterministically from that name) - not a real identity
-system, just an escape hatch for screen recordings (see
-[docs/demo-recording/](docs/demo-recording/)) so presence reads as real
-people instead of random adjective-animal pairs. Signed-in users always win
-over it; it only ever affects the anonymous fallback.
+**Identity today is name-based, not account-based.** The first time an
+anonymous visitor lands in a room, a modal asks what to call them (or offers
+a random name instead, if they'd rather not decide); whatever they pick is
+saved to `localStorage` on that device, so they're recognized as the same
+person on every future visit without being asked again. Clicking your own
+chip in the header reopens the same modal to change it. Color is always
+`colorForSeed(name)` (see [src/lib/identity.ts](src/lib/identity.ts)) - a
+simple deterministic hash into a fixed palette - so the same name always
+gets the same color, whether it came from typing, the random-name button, or
+(if re-enabled) a GitHub account.
+
+Reading `localStorage` can't happen during the server render at all (unlike
+`Math.random()`, which just produces a *different* value there and causes a
+hydration-mismatch warning, this would throw - `localStorage` doesn't exist
+in Node), so it's deferred to a `useEffect`, same pattern already established
+for the random-fallback identity this replaces (see git history for that
+one). A `?name=...` query param still works exactly as before, taking
+priority over `localStorage` entirely without touching it - useful as a
+non-persistent override for screen recordings (see
+[docs/demo-recording/](docs/demo-recording/)) without polluting whatever
+name is actually stored on the recording machine.
+
+Renaming (or the initial random/anonymous identity resolving after mount)
+no longer tears down and reconnects the whole Yjs session to take effect.
+The connection effect and the "publish identity to awareness" effect are
+split - the former depends only on `[editorInstance, roomId]`, the latter
+only on `[identity]`, communicating through a ref rather than a shared
+dependency - so a name change is just a `setLocalStateField` call on the
+already-open connection, not a fresh `WebsocketProvider`.
 
 `MonacoBinding` already does most of the work: it publishes local
 cursor/selection changes to awareness automatically, and renders remote
@@ -385,8 +394,10 @@ you touch this code:**
   every fresh page load produces the identical id and every anonymous
   visitor would get the same name/color, defeating the point. The actual fix:
   start with `null`, generate a real random identity in a `useEffect` (after
-  hydration has already completed, so nothing needs to match), and gate the
-  Yjs connection effect on it being non-null.
+  hydration has already completed, so nothing needs to match). The random
+  fallback itself has since been superseded by the name-prompt/`localStorage`
+  flow (see Presence, above), but it established the "defer to `useEffect`"
+  pattern that flow reuses for the same underlying reason.
 
 ## Shared execution output + polish
 
