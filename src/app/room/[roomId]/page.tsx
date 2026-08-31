@@ -299,6 +299,8 @@ export default function RoomPage() {
           <button className={styles.runButton} onClick={handleRun} disabled={running}>
             {running ? "Running…" : "Run"}
           </button>
+          {/* 
+          SIGN IN WITH GITHUB
           {sessionStatus === "authenticated" && session?.user ? (
             <button
               className={styles.authButton}
@@ -317,7 +319,7 @@ export default function RoomPage() {
                 Sign in with GitHub
               </button>
             )
-          )}
+          )} */}
         </div>
       </header>
 
