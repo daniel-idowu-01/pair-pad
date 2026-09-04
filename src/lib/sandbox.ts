@@ -12,7 +12,7 @@
  */
 
 import { spawn } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile, chmod  } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -59,6 +59,8 @@ export async function executeCode(
 
   try {
     await writeFile(path.join(dir, fileName), code, "utf8");
+    await chmod(dir, 0o755);
+    await chmod(path.join(dir, fileName), 0o644);
     return await runInContainer(language, dir, `sandbox-${runId}`);
   } finally {
     await rm(dir, { recursive: true, force: true });
