@@ -9,7 +9,7 @@
 # becomes wss://SITE_ADDRESS/collab/<roomId> publicly). Everything else goes
 # to the Next.js app. Caddy's reverse_proxy handles WebSocket upgrades
 # automatically - no special config needed for that part.
-SITE_ADDRESS_PLACEHOLDER {
+pair-pad.xyz {
 	handle_path /collab/* {
 		reverse_proxy localhost:1234
 	}
