@@ -43,3 +43,34 @@ export type DisplayLanguage = (typeof DISPLAY_LANGUAGES)[number]["id"];
 export function isExecutable(language: string): language is SupportedLanguage {
   return (SUPPORTED_LANGUAGES as readonly string[]).includes(language);
 }
+
+// A small "hello world" per language, seeded into a brand-new room and
+// swapped in when the room page (see handleLanguageChange there) detects
+// the editor still holds a previous language's untouched default - never
+// overwrites anything a person has actually typed.
+const DEFAULT_CODE: Record<DisplayLanguage, string> = {
+  javascript: `console.log("Hello from JavaScript!");`,
+  typescript: `const message: string = "Hello from TypeScript!";\nconsole.log(message);`,
+  python: `print("Hello from Python!")`,
+  java: `public class Main {\n    public static void main(String[] args) {\n        System.out.println("Hello from Java!");\n    }\n}`,
+  csharp: `using System;\n\nclass Program {\n    static void Main() {\n        Console.WriteLine("Hello from C#!");\n    }\n}`,
+  cpp: `#include <iostream>\n\nint main() {\n    std::cout << "Hello from C++!" << std::endl;\n    return 0;\n}`,
+  c: `#include <stdio.h>\n\nint main() {\n    printf("Hello from C!\\n");\n    return 0;\n}`,
+  go: `package main\n\nimport "fmt"\n\nfunc main() {\n    fmt.Println("Hello from Go!")\n}`,
+  rust: `fn main() {\n    println!("Hello from Rust!");\n}`,
+  ruby: `puts "Hello from Ruby!"`,
+  php: `<?php\n\necho "Hello from PHP!";`,
+  swift: `print("Hello from Swift!")`,
+  kotlin: `fun main() {\n    println("Hello from Kotlin!")\n}`,
+  sql: `SELECT 'Hello from SQL!' AS greeting;`,
+  shell: `echo "Hello from Shell!"`,
+  html: `<!DOCTYPE html>\n<html>\n  <body>\n    <h1>Hello from HTML!</h1>\n  </body>\n</html>`,
+  css: `/* Hello from CSS! */\nbody {\n  background-color: #222;\n  color: #fff;\n}`,
+  json: `{\n  "message": "Hello from JSON!"\n}`,
+  yaml: `message: Hello from YAML!`,
+  markdown: `# Hello from Markdown!`,
+};
+
+export function defaultCodeFor(language: DisplayLanguage): string {
+  return DEFAULT_CODE[language];
+}

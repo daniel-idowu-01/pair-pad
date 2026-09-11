@@ -8,7 +8,7 @@ import * as Y from "yjs";
 import { WebsocketProvider } from "y-websocket";
 import type { editor as MonacoEditorNS } from "monaco-editor";
 import { colorForSeed, identityFromSeed, type UserIdentity } from "@/lib/identity";
-import { DISPLAY_LANGUAGES, isExecutable, type DisplayLanguage } from "@/lib/languages";
+import { DISPLAY_LANGUAGES, defaultCodeFor, isExecutable, type DisplayLanguage } from "@/lib/languages";
 import SidePanel, { type ChatMessage } from "./SidePanel";
 import { recordRoomVisit } from "@/app/rooms/actions";
 import styles from "./room.module.css";
@@ -16,7 +16,6 @@ import styles from "./room.module.css";
 type Language = DisplayLanguage;
 
 const WS_URL = process.env.NEXT_PUBLIC_WS_URL ?? "ws://localhost:1234";
-const DEFAULT_SEED_CODE = `console.log("Hello from JavaScript!");`;
 const DEFAULT_LANGUAGE: Language = "javascript";
 
 type ExecuteResponse = {
@@ -267,7 +266,7 @@ export default function RoomPage() {
         binding = new MonacoBinding(ytext, model, new Set([editorInstance]), provider.awareness);
         if (ytext.length === 0) {
           ydoc.transact(() => {
-            ytext.insert(0, DEFAULT_SEED_CODE);
+            ytext.insert(0, defaultCodeFor(DEFAULT_LANGUAGE));
             yExecution.set("language", DEFAULT_LANGUAGE);
             yExecution.set("status", "idle");
           });
@@ -294,7 +293,22 @@ export default function RoomPage() {
     const ydoc = ydocRef.current;
     const yExecution = yExecutionRef.current;
     if (!ydoc || !yExecution || isViewOnly) return;
-    ydoc.transact(() => yExecution.set("language", next));
+
+    // Swaps in the new language's "hello world" only if the editor still
+    // holds the previous language's untouched default (or is empty) -
+    // never overwrites code someone in the room has actually written.
+    const ytext = ydoc.getText("monaco");
+    const previousLanguage = readExecutionState(yExecution).language;
+    const currentText = ytext.toString();
+    const isUntouched = currentText.length === 0 || currentText === defaultCodeFor(previousLanguage);
+
+    ydoc.transact(() => {
+      yExecution.set("language", next);
+      if (isUntouched) {
+        ytext.delete(0, ytext.length);
+        ytext.insert(0, defaultCodeFor(next));
+      }
+    });
   }
 
   async function handleRun() {
