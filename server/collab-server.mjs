@@ -31,7 +31,22 @@ const MESSAGE_AWARENESS = 1;
 const PING_INTERVAL_MS = 30_000;
 const SAVE_DEBOUNCE_MS = 3_000;
 
+// Free-tier cap on simultaneous collaborators per room. Close codes
+// 4400-4499 are y-websocket's own convention (see WebsocketProvider's
+// defaultShouldReconnect) for "the server made a deliberate decision that
+// reconnecting can't fix" - using one here means the client's provider
+// automatically stops retrying and emits a 'closed' event with this reason,
+// instead of endlessly reconnecting into the same rejection.
+const FREE_ROOM_CAP = 5;
+const ROOM_FULL_CLOSE_CODE = 4403;
+
 let documents = null; // Mongo collection, or null if persistence is unavailable
+// "rooms" is the Next.js app's own collection (src/lib/mongo.ts) - a row
+// here means at least one signed-in user has visited this room (see
+// src/app/rooms/actions.ts's recordRoomVisit). Its mere existence for a
+// given roomId is what lifts the free-tier cap below; nothing here writes
+// to it, only reads.
+let roomsCollection = null;
 
 // Retried, not a single attempt: on a server reboot, Docker's own restart
 // policy brings the Mongo container back up independently of (and not
@@ -47,6 +62,7 @@ async function connectToMongo() {
       const client = new MongoClient(MONGODB_URI, { serverSelectionTimeoutMS: 5_000 });
       await client.connect();
       documents = client.db().collection("documents");
+      roomsCollection = client.db().collection("rooms");
       console.log(`Connected to MongoDB (${MONGODB_URI})`);
       return;
     } catch (err) {
@@ -74,6 +90,22 @@ async function loadDocState(name) {
   } catch (err) {
     console.error(`Failed to load persisted state for room "${name}":`, err.message);
     return null;
+  }
+}
+
+// Only called once a room is already at FREE_ROOM_CAP (see the connection
+// handler below) - normal-sized rooms never pay for this Mongo round trip.
+// Fails open (unlocked) on any error, same stance as the rest of this file
+// takes on Mongo being unavailable: a persistence hiccup shouldn't be the
+// reason someone can't join a room.
+async function isRoomUnlocked(name) {
+  if (!roomsCollection) return true;
+  try {
+    const owner = await roomsCollection.findOne({ roomId: name });
+    return owner != null;
+  } catch (err) {
+    console.error(`Failed to check unlock status for room "${name}":`, err.message);
+    return true;
   }
 }
 
@@ -199,6 +231,15 @@ wss.on("connection", async (conn, req) => {
   conn.binaryType = "arraybuffer";
   const roomName = roomNameFromUrl(req.url);
   const room = await getOrCreateRoom(roomName);
+
+  if (room.conns.size >= FREE_ROOM_CAP && !(await isRoomUnlocked(roomName))) {
+    conn.close(
+      ROOM_FULL_CLOSE_CODE,
+      `This room is at the free-tier limit of ${FREE_ROOM_CAP} people. Sign in to remove the cap.`
+    );
+    return;
+  }
+
   room.conns.set(conn, new Set());
 
   {

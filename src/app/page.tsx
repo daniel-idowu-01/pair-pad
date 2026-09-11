@@ -83,7 +83,7 @@ const PLANS = [
       "Anonymous rooms, no signup",
       "Live JavaScript & Python execution",
       "In-room chat and video calls",
-      "Read-only spectator links",
+      "Up to 5 collaborators per room",
       "Rooms reset after everyone leaves",
     ],
     cta: "start free",
@@ -94,12 +94,12 @@ const PLANS = [
     name: "Pro",
     price: "$9",
     period: "/mo",
-    tagline: "For rooms you want to find again.",
+    tagline: "For bigger rooms and the ones you want back.",
     features: [
       "Everything in Free",
-      `"My rooms" history that doesn't expire`,
-      "Rooms saved indefinitely, not just while active",
-      "Priority support",
+      "Unlimited collaborators per room",
+      "View-only spectator links",
+      `Unlimited saved rooms - "My rooms" history never expires`,
     ],
     cta: "sign in to get ready",
     note: "Billing isn't live yet - signing in now gets your account ready for it.",
@@ -323,20 +323,20 @@ export default function Home() {
             <ul className={styles.wayList}>
               <li>Instant room, no signup</li>
               <li>The link itself is the only key</li>
-              <li>Read-only links for spectators</li>
+              <li>Up to 5 collaborators per room</li>
             </ul>
           </div>
           <div className={styles.wayCard}>
             <span className={styles.wayEyebrow}>sign in with GitHub</span>
-            <h3 className={styles.wayTitle}>Keep track of your rooms</h3>
+            <h3 className={styles.wayTitle}>Unlock the Pro side of a room</h3>
             <p className={styles.wayBody}>
-              Every room you visit while signed in shows up in &quot;My rooms,&quot; so you can
-              find your way back without saving the link yourself.
+              Signing in lifts the collaborator cap on any room you touch, unlocks read-only
+              spectator links, and starts keeping that room in your &quot;My rooms&quot; history.
             </p>
             <ul className={styles.wayList}>
+              <li>Unlimited collaborators</li>
+              <li>View-only spectator links</li>
               <li>&quot;My rooms&quot; history dashboard</li>
-              <li>Delete a room&apos;s saved data anytime</li>
-              <li>Still optional - never required to pair</li>
             </ul>
           </div>
         </div>

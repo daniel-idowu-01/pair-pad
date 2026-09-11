@@ -73,6 +73,13 @@ export default function RoomPage() {
     null
   );
   const { data: session, status: sessionStatus } = useSession();
+  // Spectator (view-only) links are a Pro feature: generating one requires
+  // being signed in, same "signed in" proxy Stage 3 uses elsewhere for
+  // Pro-ish features (there's no billing yet). *Opening* a link that
+  // already carries ?view=1 doesn't require signing in, though - the
+  // restriction belongs to the link the host generated, not to whoever
+  // receives it, so a candidate/spectator doesn't need an account.
+  const signedIn = sessionStatus === "authenticated" && !!session?.user;
   const searchParams = useSearchParams();
   // ?name=... lets a demo/screen-recording force a specific display name
   // (see docs/demo-recording/) instead of prompting - deterministic from the
@@ -144,6 +151,13 @@ export default function RoomPage() {
   const [copied, setCopied] = useState(false);
   const [copiedViewLink, setCopiedViewLink] = useState(false);
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>("connecting");
+  // Set when the collab server rejects the join outright (free-tier
+  // participant cap - see server/collab-server.mjs) rather than just being
+  // disconnected/reconnecting. y-websocket recognizes close codes in the
+  // 4400-4499 range as terminal and stops retrying on its own; this just
+  // captures the reason so the UI can explain why instead of showing an
+  // endless "connecting" spinner.
+  const [roomFullReason, setRoomFullReason] = useState<string | null>(null);
   const [execution, setExecution] = useState<ExecutionState>(IDLE_EXECUTION_STATE);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [panelOpen, setPanelOpen] = useState(false);
@@ -190,6 +204,12 @@ export default function RoomPage() {
     if (!editorInstance || !roomId) return;
 
     let cancelled = false;
+    // Clears a stale message from a previous roomId if this effect re-runs
+    // without a full remount (e.g. client-side navigation between rooms) -
+    // same precedent as the localStorage read below for a one-off reset
+    // that isn't "subscribe to an external system.".
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setRoomFullReason(null);
     const ydoc = new Y.Doc();
     const provider = new WebsocketProvider(WS_URL, roomId, ydoc);
     const ytext = ydoc.getText("monaco");
@@ -205,6 +225,7 @@ export default function RoomPage() {
       provider.awareness.setLocalStateField("user", identityRef.current);
     }
     provider.on("status", ({ status }: { status: ConnectionStatus }) => setConnectionStatus(status));
+    provider.on("closed", ({ reason }: { code: number; reason: string }) => setRoomFullReason(reason));
 
     const updateRemoteUsers = () => {
       const next: Record<number, UserIdentity> = {};
@@ -358,7 +379,20 @@ export default function RoomPage() {
 
   return (
     <div className={styles.container}>
-      {showNamePrompt && (
+      {roomFullReason && (
+        <div className={styles.modalOverlay}>
+          <div className={styles.modalCard}>
+            <h2 className={styles.modalTitle}>Room is full</h2>
+            <p className={styles.modalSubtitle}>{roomFullReason}</p>
+            <div className={styles.modalActions}>
+              <button type="button" className={styles.modalPrimaryButton} onClick={() => signIn("github")}>
+                Sign in with GitHub
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {showNamePrompt && !roomFullReason && (
         <div className={styles.modalOverlay}>
           <form
             className={styles.modalCard}
@@ -426,9 +460,18 @@ export default function RoomPage() {
           <button className={styles.copyButton} onClick={handleCopyLink}>
             {copied ? "Copied!" : `Room: ${roomId}`}
           </button>
-          {!isViewOnly && (
+          {!isViewOnly && signedIn && (
             <button className={styles.copyButton} onClick={handleCopyViewLink}>
               {copiedViewLink ? "Copied!" : "Copy view-only link"}
+            </button>
+          )}
+          {!isViewOnly && !signedIn && sessionStatus !== "loading" && (
+            <button
+              className={styles.copyButton}
+              onClick={() => signIn("github")}
+              title="View-only spectator links are a Pro feature - sign in with GitHub to create one"
+            >
+              Copy view-only link 🔒
             </button>
           )}
           <span
