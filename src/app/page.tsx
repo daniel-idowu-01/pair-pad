@@ -27,8 +27,6 @@ const terminalMono = JetBrains_Mono({
   variable: "--font-landing-mono",
 });
 
-const REPO_URL = "https://github.com/daniel-idowu-01/pair-pad";
-
 const SURFACE = ["editor", "execution", "presence", "chat", "video", "history"];
 
 const SIGNALS = [
@@ -134,7 +132,7 @@ export default function Home() {
         </div>
         <nav className={styles.headerNav}>
           <span className={styles.statusDot} />
-          <span className={styles.statusText}>open source</span>
+          <span className={styles.statusText}>live</span>
           <span className={styles.navSep}>::</span>
           {signedIn ? (
             <>
@@ -153,14 +151,6 @@ export default function Home() {
               </button>
             )
           )}
-          <span className={styles.navSep}>::</span>
-          <a className={styles.navLink} href={`${REPO_URL}#readme`} target="_blank" rel="noreferrer">
-            docs
-          </a>
-          <span className={styles.navSep}>::</span>
-          <a className={styles.navLink} href={REPO_URL} target="_blank" rel="noreferrer">
-            source
-          </a>
         </nav>
       </header>
 
@@ -391,9 +381,7 @@ export default function Home() {
 
       <footer className={styles.footer}>
         <span className={styles.footerBrand}>pair pad</span>
-        <a className={styles.footerLink} href={REPO_URL} target="_blank" rel="noreferrer">
-          source on GitHub
-        </a>
+        <span className={styles.footerLink}>&copy; {new Date().getFullYear()} pair pad</span>
       </footer>
     </div>
   );
