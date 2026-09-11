@@ -8,9 +8,41 @@ import * as Y from "yjs";
 import { WebsocketProvider } from "y-websocket";
 import type { editor as MonacoEditorNS } from "monaco-editor";
 import { colorForSeed, identityFromSeed, type UserIdentity } from "@/lib/identity";
+import { SUPPORTED_LANGUAGES, type SupportedLanguage } from "@/lib/sandbox";
 import styles from "./room.module.css";
 
-type Language = "javascript" | "python";
+// Broader than SUPPORTED_LANGUAGES (@/lib/sandbox) on purpose: this list drives
+// the editor's syntax highlighting only, which Monaco supports natively for
+// all of these. Execution stays restricted to SUPPORTED_LANGUAGES - the
+// server enforces that allow-list independently (src/app/api/execute/route.ts),
+// so widening this list can't widen what's actually runnable.
+const DISPLAY_LANGUAGES = [
+  { id: "javascript", label: "JavaScript" },
+  { id: "typescript", label: "TypeScript" },
+  { id: "python", label: "Python" },
+  { id: "java", label: "Java" },
+  { id: "csharp", label: "C#" },
+  { id: "cpp", label: "C++" },
+  { id: "c", label: "C" },
+  { id: "go", label: "Go" },
+  { id: "rust", label: "Rust" },
+  { id: "ruby", label: "Ruby" },
+  { id: "php", label: "PHP" },
+  { id: "swift", label: "Swift" },
+  { id: "kotlin", label: "Kotlin" },
+  { id: "sql", label: "SQL" },
+  { id: "shell", label: "Shell" },
+  { id: "html", label: "HTML" },
+  { id: "css", label: "CSS" },
+  { id: "json", label: "JSON" },
+  { id: "yaml", label: "YAML" },
+  { id: "markdown", label: "Markdown" },
+] as const;
+type Language = (typeof DISPLAY_LANGUAGES)[number]["id"];
+
+function isExecutable(language: Language): language is SupportedLanguage {
+  return (SUPPORTED_LANGUAGES as readonly string[]).includes(language);
+}
 
 const WS_URL = process.env.NEXT_PUBLIC_WS_URL ?? "ws://localhost:1234";
 const DEFAULT_SEED_CODE = `console.log("Hello from JavaScript!");`;
@@ -70,11 +102,17 @@ export default function RoomPage() {
     null
   );
   const { data: session } = useSession();
+  const searchParams = useSearchParams();
   // ?name=... lets a demo/screen-recording force a specific display name
   // (see docs/demo-recording/) instead of prompting - deterministic from the
   // URL itself, so unlike localStorage below it's safe to read synchronously
   // without a hydration-mismatch risk.
-  const nameOverride = useSearchParams().get("name");
+  const nameOverride = searchParams.get("name");
+  // ?view=1 gives out a spectator link: same room, but the editor is
+  // read-only and Run/language controls are disabled, so an interview host
+  // can hand out a link that can watch but not edit. Deterministic from the
+  // URL like nameOverride above, so also safe to read synchronously.
+  const isViewOnly = searchParams.get("view") === "1";
 
   // undefined = haven't checked localStorage yet (avoids flashing the name
   // prompt for a frame before we've had a chance to look); null = checked,
@@ -122,6 +160,7 @@ export default function RoomPage() {
   }, [session, anonymousIdentity]);
   const [remoteUsers, setRemoteUsers] = useState<Record<number, UserIdentity>>({});
   const [copied, setCopied] = useState(false);
+  const [copiedViewLink, setCopiedViewLink] = useState(false);
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>("connecting");
   const [execution, setExecution] = useState<ExecutionState>(IDLE_EXECUTION_STATE);
 
@@ -224,14 +263,14 @@ export default function RoomPage() {
   function handleLanguageChange(next: Language) {
     const ydoc = ydocRef.current;
     const yExecution = yExecutionRef.current;
-    if (!ydoc || !yExecution) return;
+    if (!ydoc || !yExecution || isViewOnly) return;
     ydoc.transact(() => yExecution.set("language", next));
   }
 
   async function handleRun() {
     const ydoc = ydocRef.current;
     const yExecution = yExecutionRef.current;
-    if (!ydoc || !yExecution || !identity) return;
+    if (!ydoc || !yExecution || !identity || isViewOnly || !isExecutable(execution.language)) return;
 
     ydoc.transact(() => {
       yExecution.set("status", "running");
@@ -274,6 +313,18 @@ export default function RoomPage() {
     } catch {
       // Clipboard API unavailable (e.g. insecure context) - nothing to fall
       // back to that's worth the complexity for a portfolio project.
+    }
+  }
+
+  async function handleCopyViewLink() {
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set("view", "1");
+      await navigator.clipboard.writeText(url.toString());
+      setCopiedViewLink(true);
+      setTimeout(() => setCopiedViewLink(false), 1500);
+    } catch {
+      // Same as handleCopyLink above - no fallback worth the complexity here.
     }
   }
 
@@ -346,9 +397,15 @@ export default function RoomPage() {
       <header className={styles.header}>
         <div className={styles.headerLeft}>
           <span className={styles.title}>Pair Pad - Code</span>
+          {isViewOnly && <span className={styles.viewBadge}>Viewing (read-only)</span>}
           <button className={styles.copyButton} onClick={handleCopyLink}>
             {copied ? "Copied!" : `Room: ${roomId}`}
           </button>
+          {!isViewOnly && (
+            <button className={styles.copyButton} onClick={handleCopyViewLink}>
+              {copiedViewLink ? "Copied!" : "Copy view-only link"}
+            </button>
+          )}
           <span
             className={styles.connectionDot}
             data-status={connectionStatus}
@@ -384,12 +441,27 @@ export default function RoomPage() {
           <select
             className={styles.select}
             value={execution.language}
+            disabled={isViewOnly}
             onChange={(e) => handleLanguageChange(e.target.value as Language)}
           >
-            <option value="javascript">JavaScript</option>
-            <option value="python">Python</option>
+            {DISPLAY_LANGUAGES.map((lang) => (
+              <option key={lang.id} value={lang.id}>
+                {lang.label}
+              </option>
+            ))}
           </select>
-          <button className={styles.runButton} onClick={handleRun} disabled={running}>
+          <button
+            className={styles.runButton}
+            onClick={handleRun}
+            disabled={running || isViewOnly || !isExecutable(execution.language)}
+            title={
+              isViewOnly
+                ? "Read-only link - can't run code"
+                : !isExecutable(execution.language)
+                  ? `Execution isn't supported for ${execution.language} yet`
+                  : undefined
+            }
+          >
             {running ? "Running…" : "Run"}
           </button>
           {/* 
@@ -427,6 +499,7 @@ export default function RoomPage() {
               minimap: { enabled: false },
               fontSize: 14,
               automaticLayout: true,
+              readOnly: isViewOnly,
             }}
           />
         </div>
