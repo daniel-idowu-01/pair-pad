@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
-import { useSession } from "next-auth/react";
+import { signIn, signOut, useSession } from "next-auth/react";
 import Editor, { OnMount } from "@monaco-editor/react";
 import * as Y from "yjs";
 import { WebsocketProvider } from "y-websocket";
@@ -10,9 +10,10 @@ import type { editor as MonacoEditorNS } from "monaco-editor";
 import { colorForSeed, identityFromSeed, type UserIdentity } from "@/lib/identity";
 import { SUPPORTED_LANGUAGES, type SupportedLanguage } from "@/lib/languages";
 import SidePanel, { type ChatMessage } from "./SidePanel";
+import { recordRoomVisit } from "@/app/rooms/actions";
 import styles from "./room.module.css";
 
-// Broader than SUPPORTED_LANGUAGES (@/lib/sandbox) on purpose: this list drives
+// Broader than SUPPORTED_LANGUAGES (@/lib/languages) on purpose: this list drives
 // the editor's syntax highlighting only, which Monaco supports natively for
 // all of these. Execution stays restricted to SUPPORTED_LANGUAGES - the
 // server enforces that allow-list independently (src/app/api/execute/route.ts),
@@ -102,7 +103,7 @@ export default function RoomPage() {
   const [editorInstance, setEditorInstance] = useState<MonacoEditorNS.IStandaloneCodeEditor | null>(
     null
   );
-  const { data: session } = useSession();
+  const { data: session, status: sessionStatus } = useSession();
   const searchParams = useSearchParams();
   // ?name=... lets a demo/screen-recording force a specific display name
   // (see docs/demo-recording/) instead of prompting - deterministic from the
@@ -159,6 +160,17 @@ export default function RoomPage() {
     }
     return anonymousIdentity;
   }, [session, anonymousIdentity]);
+
+  // Records this room into the signed-in user's "My rooms" history (see
+  // src/app/rooms/) - a plain upsert server action, so re-firing on an
+  // unrelated re-render is harmless, but keying on the user's id rather than
+  // the whole session object avoids re-calling it every time useSession()'s
+  // background token refresh hands back a new (but equivalent) object.
+  const userId = session?.user?.id;
+  useEffect(() => {
+    if (userId && roomId) recordRoomVisit(roomId).catch(() => {});
+  }, [userId, roomId]);
+
   const [remoteUsers, setRemoteUsers] = useState<Record<number, UserIdentity>>({});
   const [copied, setCopied] = useState(false);
   const [copiedViewLink, setCopiedViewLink] = useState(false);
@@ -512,8 +524,11 @@ export default function RoomPage() {
             Chat
             {unreadChatCount > 0 && <span className={styles.unreadBadge}>{unreadChatCount}</span>}
           </button>
-          {/*
-          SIGN IN WITH GITHUB
+          {sessionStatus === "authenticated" && session?.user && (
+            <a className={styles.myRoomsLink} href="/rooms">
+              My rooms
+            </a>
+          )}
           {sessionStatus === "authenticated" && session?.user ? (
             <button
               className={styles.authButton}
@@ -532,7 +547,7 @@ export default function RoomPage() {
                 Sign in with GitHub
               </button>
             )
-          )} */}
+          )}
         </div>
       </header>
 

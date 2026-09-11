@@ -151,6 +151,13 @@
   font-weight: 700;
 }
 
+.myRoomsLink {
+  color: var(--muted);
+  font-size: 0.8rem;
+  text-decoration: underline;
+  white-space: nowrap;
+}
+
 .authButton {
   display: flex;
   align-items: center;

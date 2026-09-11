@@ -2,12 +2,14 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { signIn, signOut, useSession } from "next-auth/react";
 import { nanoid } from "nanoid";
 import styles from "./landing.module.css";
 
 export default function Home() {
   const router = useRouter();
   const [joinId, setJoinId] = useState("");
+  const { data: session, status: sessionStatus } = useSession();
 
   function handleNewRoom() {
     router.push(`/room/${nanoid(8)}`);
@@ -22,6 +24,24 @@ export default function Home() {
   return (
     <div className={styles.container}>
       <div className={styles.card}>
+        <div className={styles.authRow}>
+          {sessionStatus === "authenticated" && session?.user ? (
+            <>
+              <a className={styles.authLink} href="/rooms">
+                My rooms
+              </a>
+              <button className={styles.authLinkButton} onClick={() => signOut()}>
+                Sign out ({session.user.name ?? session.user.email})
+              </button>
+            </>
+          ) : (
+            sessionStatus !== "loading" && (
+              <button className={styles.authLinkButton} onClick={() => signIn("github")}>
+                Sign in with GitHub
+              </button>
+            )
+          )}
+        </div>
         <h1 className={styles.title}>Pair Pad - Code</h1>
         <p className={styles.subtitle}>
           A real-time collaborative code editor with live sandboxed execution.
