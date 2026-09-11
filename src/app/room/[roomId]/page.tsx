@@ -9,6 +9,7 @@ import { WebsocketProvider } from "y-websocket";
 import type { editor as MonacoEditorNS } from "monaco-editor";
 import { colorForSeed, identityFromSeed, type UserIdentity } from "@/lib/identity";
 import { SUPPORTED_LANGUAGES, type SupportedLanguage } from "@/lib/languages";
+import SidePanel, { type ChatMessage } from "./SidePanel";
 import styles from "./room.module.css";
 
 // Broader than SUPPORTED_LANGUAGES (@/lib/sandbox) on purpose: this list drives
@@ -163,11 +164,30 @@ export default function RoomPage() {
   const [copiedViewLink, setCopiedViewLink] = useState(false);
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>("connecting");
   const [execution, setExecution] = useState<ExecutionState>(IDLE_EXECUTION_STATE);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [lastSeenChatCount, setLastSeenChatCount] = useState(0);
 
   const ydocRef = useRef<Y.Doc | null>(null);
   const yExecutionRef = useRef<Y.Map<unknown> | null>(null);
+  const yChatRef = useRef<Y.Array<ChatMessage> | null>(null);
   const providerRef = useRef<WebsocketProvider | null>(null);
   const identityRef = useRef<UserIdentity | null>(null);
+
+  const unreadChatCount = panelOpen ? 0 : Math.max(0, chatMessages.length - lastSeenChatCount);
+
+  // Marks every message visible right now as "seen" - called on both open
+  // and close, since either transition means the user just looked at (or
+  // stopped looking at) the current message list.
+  function toggleChatPanel() {
+    setLastSeenChatCount(chatMessages.length);
+    setPanelOpen((o) => !o);
+  }
+
+  function closeChatPanel() {
+    setLastSeenChatCount(chatMessages.length);
+    setPanelOpen(false);
+  }
 
   const handleEditorMount: OnMount = (editor) => {
     setEditorInstance(editor);
@@ -193,8 +213,10 @@ export default function RoomPage() {
     const provider = new WebsocketProvider(WS_URL, roomId, ydoc);
     const ytext = ydoc.getText("monaco");
     const yExecution = ydoc.getMap("execution");
+    const yChat = ydoc.getArray<ChatMessage>("chat");
     ydocRef.current = ydoc;
     yExecutionRef.current = yExecution;
+    yChatRef.current = yChat;
     providerRef.current = provider;
     let binding: InstanceType<typeof import("y-monaco").MonacoBinding> | undefined;
 
@@ -218,6 +240,10 @@ export default function RoomPage() {
     const updateExecutionState = () => setExecution(readExecutionState(yExecution));
     yExecution.observe(updateExecutionState);
     updateExecutionState();
+
+    const updateChatMessages = () => setChatMessages(yChat.toArray());
+    yChat.observe(updateChatMessages);
+    updateChatMessages();
 
     // Bind only once BOTH the (async) y-monaco module has loaded and the
     // initial sync with the server has completed, then seed default content
@@ -251,11 +277,13 @@ export default function RoomPage() {
       cancelled = true;
       provider.awareness.off("change", updateRemoteUsers);
       yExecution.unobserve(updateExecutionState);
+      yChat.unobserve(updateChatMessages);
       binding?.destroy();
       provider.destroy();
       ydoc.destroy();
       ydocRef.current = null;
       yExecutionRef.current = null;
+      yChatRef.current = null;
       providerRef.current = null;
     };
   }, [editorInstance, roomId]);
@@ -303,6 +331,22 @@ export default function RoomPage() {
         yExecution.set("error", "Could not reach the execution service.");
       });
     }
+  }
+
+  function handleSendChatMessage(text: string) {
+    const ydoc = ydocRef.current;
+    const yChat = yChatRef.current;
+    if (!ydoc || !yChat || !identity) return;
+    const trimmed = text.trim().slice(0, 500);
+    if (!trimmed) return;
+    const message: ChatMessage = {
+      id: crypto.randomUUID(),
+      author: identity.name,
+      color: identity.color,
+      text: trimmed,
+      ts: Date.now(),
+    };
+    ydoc.transact(() => yChat.push([message]));
   }
 
   async function handleCopyLink() {
@@ -464,7 +508,11 @@ export default function RoomPage() {
           >
             {running ? "Running…" : "Run"}
           </button>
-          {/* 
+          <button className={styles.chatToggle} onClick={toggleChatPanel}>
+            Chat
+            {unreadChatCount > 0 && <span className={styles.unreadBadge}>{unreadChatCount}</span>}
+          </button>
+          {/*
           SIGN IN WITH GITHUB
           {sessionStatus === "authenticated" && session?.user ? (
             <button
@@ -540,6 +588,15 @@ export default function RoomPage() {
           </pre>
         </div>
       </div>
+
+      <SidePanel
+        open={panelOpen}
+        onClose={closeChatPanel}
+        roomId={roomId}
+        identity={identity}
+        messages={chatMessages}
+        onSendMessage={handleSendChatMessage}
+      />
     </div>
   );
 }
