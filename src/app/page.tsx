@@ -2,11 +2,30 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { Space_Grotesk, JetBrains_Mono } from "next/font/google";
 import { signIn, signOut, useSession } from "next-auth/react";
 import { nanoid } from "nanoid";
 import { DISPLAY_LANGUAGES, isExecutable } from "@/lib/languages";
 import Reveal from "./Reveal";
 import styles from "./landing.module.css";
+
+// This page's own font pair, distinct from the Geist Sans/Mono the rest of
+// the app uses (see layout.tsx) - a landing page is a brand surface with its
+// own type identity, not the app UI. Space Grotesk's tight, single-story-'a'
+// geometric grotesque and JetBrains Mono's terminal-native monospace are the
+// closest self-hostable (next/font/google, no external CDN request) match to
+// the reference design's bold-display + monospace-label pairing. Scoped to
+// this route only via next/font's per-component className, so /room and
+// /rooms are unaffected.
+const displaySans = Space_Grotesk({
+  subsets: ["latin"],
+  variable: "--font-landing-sans",
+});
+
+const terminalMono = JetBrains_Mono({
+  subsets: ["latin"],
+  variable: "--font-landing-mono",
+});
 
 const REPO_URL = "https://github.com/daniel-idowu-01/pair-pad";
 
@@ -70,7 +89,7 @@ export default function Home() {
   }
 
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page} ${displaySans.variable} ${terminalMono.variable}`}>
       <div className={styles.bgGrid} aria-hidden />
       <div className={styles.bgGlow} aria-hidden />
 
@@ -131,63 +150,66 @@ export default function Home() {
           </div>
         </div>
 
-        <Reveal className={styles.heroPanel} delay={80}>
-          <div className={styles.panelHeader}>
-            <span className={styles.panelLabel}>start a session</span>
-            <span className={styles.readyBadge}>
-              <span className={styles.readyDot} /> ready
-            </span>
-          </div>
-
-          <div className={styles.panelCommandRow}>
-            <span className={styles.prompt}>&gt;</span>
-            <span className={styles.commandText}>pairpad new-room</span>
-            <button className={styles.panelRunButton} onClick={handleNewRoom} aria-label="Create a new room">
-              →
-            </button>
-          </div>
-          <form className={styles.panelCommandRow} onSubmit={handleJoin}>
-            <span className={styles.prompt}>&gt;</span>
-            <input
-              className={styles.panelJoinInput}
-              placeholder="pairpad join <code>"
-              value={joinId}
-              onChange={(e) => setJoinId(e.target.value)}
-            />
-            <button
-              className={styles.panelRunButton}
-              type="submit"
-              disabled={!joinId.trim()}
-              aria-label="Join room"
-            >
-              →
-            </button>
-          </form>
-
-          <div className={styles.panelSectionLabel}>room surface</div>
-          <div className={styles.surfaceGrid}>
-            {SURFACE.map((item) => (
-              <span key={item} className={styles.surfaceCell}>
-                [{item}]
+        <div className={styles.heroPanelWrap}>
+          <Reveal className={styles.heroPanel} delay={80}>
+            <div className={styles.panelHeader}>
+              <span className={styles.panelLabel}>start a session</span>
+              <span className={styles.readyBadge}>
+                <span className={styles.readyDot} /> ready
               </span>
-            ))}
-          </div>
+            </div>
 
-          <div className={styles.panelStats}>
-            <div className={styles.statRow}>
-              <span>sync_engine</span>
-              <span>yjs (crdt)</span>
+            <div className={styles.panelCommandRow}>
+              <span className={styles.prompt}>&gt;</span>
+              <span className={styles.commandText}>pairpad new-room</span>
+              <button className={styles.panelRunButton} onClick={handleNewRoom} aria-label="Create a new room">
+                →
+              </button>
             </div>
-            <div className={styles.statRow}>
-              <span>execution</span>
-              <span>javascript, python</span>
+            <form className={styles.panelCommandRow} onSubmit={handleJoin}>
+              <span className={styles.prompt}>&gt;</span>
+              <input
+                className={styles.panelJoinInput}
+                placeholder="pairpad join <code>"
+                value={joinId}
+                onChange={(e) => setJoinId(e.target.value)}
+              />
+              <button
+                className={styles.panelRunButton}
+                type="submit"
+                disabled={!joinId.trim()}
+                aria-label="Join room"
+              >
+                →
+              </button>
+            </form>
+
+            <div className={styles.panelSectionLabel}>room surface</div>
+            <div className={styles.surfaceGrid}>
+              {SURFACE.map((item) => (
+                <span key={item} className={styles.surfaceCell}>
+                  [{item}]
+                </span>
+              ))}
+              <span className={styles.surfaceCellMore}>[+ more]</span>
             </div>
-            <div className={styles.statRow}>
-              <span>languages</span>
-              <span>{DISPLAY_LANGUAGES.length} highlighted</span>
+
+            <div className={styles.panelStats}>
+              <div className={styles.statRow}>
+                <span>sync_engine</span>
+                <span>yjs (crdt)</span>
+              </div>
+              <div className={styles.statRow}>
+                <span>execution</span>
+                <span>javascript, python</span>
+              </div>
+              <div className={styles.statRow}>
+                <span>languages</span>
+                <span>{DISPLAY_LANGUAGES.length} highlighted</span>
+              </div>
             </div>
-          </div>
-        </Reveal>
+          </Reveal>
+        </div>
       </section>
 
       <Reveal as="div" className={styles.ticker}>
@@ -239,6 +261,7 @@ export default function Home() {
                 key={lang.id}
                 className={executable ? `${styles.langCell} ${styles.langCellExecutable}` : styles.langCell}
               >
+                <span className={styles.langGlyph}>{lang.label.slice(0, 2).toUpperCase()}</span>
                 <span className={styles.langLabel}>{lang.label}</span>
                 {executable && <span className={styles.langBadge}>runs live</span>}
               </div>
@@ -251,7 +274,8 @@ export default function Home() {
         <div className={styles.waysHeader}>
           <h2 className={styles.sectionTitle}>Two ways in.</h2>
           <p className={styles.waysSubtitle}>
-            Start anonymous, or sign in to keep track of every room you&apos;ve visited.
+            Move straight to a shared room without setting anything up first. Start anonymous, or
+            sign in to keep track of every room you&apos;ve visited.
           </p>
         </div>
         <div className={styles.waysCards}>
@@ -286,10 +310,8 @@ export default function Home() {
           {STEPS_START.map((step, i) => (
             <div key={step.title} className={styles.waysStep}>
               <span className={styles.waysStepNum}>0{i + 1}</span>
-              <div>
-                <h4 className={styles.waysStepTitle}>{step.title}</h4>
-                <p className={styles.waysStepBody}>{step.body}</p>
-              </div>
+              <h4 className={styles.waysStepTitle}>{step.title}</h4>
+              <p className={styles.waysStepBody}>{step.body}</p>
             </div>
           ))}
         </div>
