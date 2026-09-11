@@ -72,6 +72,40 @@ const STEPS_START = [
   },
 ];
 
+const PLANS = [
+  {
+    id: "free",
+    name: "Free",
+    price: "$0",
+    period: null,
+    tagline: "Everything you need to pair right now.",
+    features: [
+      "Anonymous rooms, no signup",
+      "Live JavaScript & Python execution",
+      "In-room chat and video calls",
+      "Read-only spectator links",
+      "Rooms reset after everyone leaves",
+    ],
+    cta: "start free",
+    note: null as string | null,
+  },
+  {
+    id: "pro",
+    name: "Pro",
+    price: "$9",
+    period: "/mo",
+    tagline: "For rooms you want to find again.",
+    features: [
+      "Everything in Free",
+      `"My rooms" history that doesn't expire`,
+      "Rooms saved indefinitely, not just while active",
+      "Priority support",
+    ],
+    cta: "sign in to get ready",
+    note: "Billing isn't live yet - signing in now gets your account ready for it.",
+  },
+] as const;
+
 export default function Home() {
   const router = useRouter();
   const [joinId, setJoinId] = useState("");
@@ -100,7 +134,7 @@ export default function Home() {
         </div>
         <nav className={styles.headerNav}>
           <span className={styles.statusDot} />
-          <span className={styles.statusText}>free &amp; open source</span>
+          <span className={styles.statusText}>open source</span>
           <span className={styles.navSep}>::</span>
           {signedIn ? (
             <>
@@ -317,11 +351,41 @@ export default function Home() {
         </div>
       </Reveal>
 
-      <Reveal as="section" className={styles.finalSection}>
-        <h2 className={styles.finalTitle}>Free, no account needed.</h2>
-        <div className={styles.finalRight}>
-          <p>No signup wall. No seat limits. No trial that runs out.</p>
-          <p>Open a room, share the link, and start pairing - the code behind it is open too.</p>
+      <Reveal as="section" className={styles.pricingSection}>
+        <div className={styles.pricingHeader}>
+          <h2 className={styles.sectionTitle}>Free to pair. $9/mo to remember.</h2>
+          <p className={styles.pricingSubtitle}>
+            Every room is free to create and join, no matter what. Pro just keeps your history
+            around after the room empties out.
+          </p>
+        </div>
+        <div className={styles.pricingCards}>
+          {PLANS.map((plan) => (
+            <div
+              key={plan.id}
+              className={plan.id === "pro" ? `${styles.priceCard} ${styles.priceCardHighlight}` : styles.priceCard}
+            >
+              <span className={styles.wayEyebrow}>{plan.name}</span>
+              <div className={styles.priceAmount}>
+                {plan.price}
+                {plan.period && <span className={styles.pricePeriod}>{plan.period}</span>}
+              </div>
+              <p className={styles.priceTagline}>{plan.tagline}</p>
+              <ul className={styles.wayList}>
+                {plan.features.map((feature) => (
+                  <li key={feature}>{feature}</li>
+                ))}
+              </ul>
+              <button
+                type="button"
+                className={plan.id === "pro" ? styles.priceButtonSecondary : styles.priceButtonPrimary}
+                onClick={plan.id === "pro" ? () => signIn("github") : handleNewRoom}
+              >
+                {plan.cta}
+              </button>
+              {plan.note && <p className={styles.priceNote}>{plan.note}</p>}
+            </div>
+          ))}
         </div>
       </Reveal>
 

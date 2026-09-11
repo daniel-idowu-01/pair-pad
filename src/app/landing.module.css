@@ -761,15 +761,11 @@
   line-height: 1.55;
 }
 
-/* ---------- final CTA section ---------- */
+/* ---------- pricing section ---------- */
 
-.finalSection {
+.pricingSection {
   position: relative;
   z-index: 1;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 2rem;
-  align-items: center;
   padding: 5rem 2rem;
   max-width: 1280px;
   margin: 0 auto;
@@ -777,22 +773,104 @@
   border-top: 1px solid var(--lp-border);
 }
 
-.finalTitle {
-  font-size: clamp(2rem, 5vw, 3.4rem);
-  font-weight: 700;
-  line-height: 1.05;
+.pricingHeader {
+  max-width: 60ch;
 }
 
-.finalRight {
-  display: flex;
-  flex-direction: column;
-  gap: 0.9rem;
-  padding-left: 1.5rem;
-  border-left: 1px solid var(--lp-border-strong);
-  font-family: var(--font-landing-mono), "JetBrains Mono", monospace;
-  font-size: 0.85rem;
+.pricingSubtitle {
+  margin-top: 0.75rem;
   color: var(--lp-muted);
   line-height: 1.6;
+}
+
+.pricingCards {
+  margin-top: 2.5rem;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.5rem;
+}
+
+.priceCard {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--lp-border);
+  border-radius: 12px;
+  padding: 1.75rem;
+  background: var(--lp-panel-alt);
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.priceCard:hover {
+  border-color: var(--lp-border-strong);
+  transform: translateY(-3px);
+}
+
+.priceCardHighlight {
+  border-color: rgba(52, 211, 153, 0.4);
+  background: var(--lp-panel);
+}
+
+.priceAmount {
+  margin-top: 1rem;
+  font-size: 2.4rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.pricePeriod {
+  font-size: 1rem;
+  font-weight: 500;
+  color: var(--lp-muted);
+  margin-left: 0.2rem;
+}
+
+.priceTagline {
+  margin-top: 0.5rem;
+  color: var(--lp-muted);
+  font-size: 0.9rem;
+  line-height: 1.5;
+  margin-bottom: 1.1rem;
+}
+
+.priceButtonPrimary,
+.priceButtonSecondary {
+  margin-top: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  padding: 0.7rem 1.2rem;
+  font-family: var(--font-landing-mono), "JetBrains Mono", monospace;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  border: 1px solid var(--lp-border-strong);
+  transition: transform 0.15s ease;
+}
+
+.priceButtonPrimary {
+  background: var(--lp-fg);
+  color: #08110c;
+  border-color: transparent;
+}
+
+.priceButtonSecondary {
+  background: none;
+  color: var(--lp-fg);
+}
+
+.priceButtonPrimary:hover,
+.priceButtonSecondary:hover {
+  transform: translateY(-2px);
+}
+
+.priceNote {
+  margin-top: 0.75rem;
+  font-size: 0.75rem;
+  color: var(--lp-muted-2);
+  line-height: 1.5;
 }
 
 /* ---------- footer ---------- */
@@ -825,19 +903,12 @@
 
 @media (max-width: 900px) {
   .hero,
-  .afterSection,
-  .finalSection {
+  .afterSection {
     grid-template-columns: 1fr;
   }
 
-  .finalRight {
-    padding-left: 0;
-    border-left: none;
-    border-top: 1px solid var(--lp-border-strong);
-    padding-top: 1.25rem;
-  }
-
-  .waysCards {
+  .waysCards,
+  .pricingCards {
     grid-template-columns: 1fr;
   }
 
@@ -871,7 +942,7 @@
   .afterSection,
   .langSection,
   .waysSection,
-  .finalSection {
+  .pricingSection {
     padding: 3.5rem 1.25rem;
   }
 
