@@ -8,7 +8,7 @@ import * as Y from "yjs";
 import { WebsocketProvider } from "y-websocket";
 import type { editor as MonacoEditorNS } from "monaco-editor";
 import { colorForSeed, identityFromSeed, type UserIdentity } from "@/lib/identity";
-import { SUPPORTED_LANGUAGES, type SupportedLanguage } from "@/lib/sandbox";
+import { SUPPORTED_LANGUAGES, type SupportedLanguage } from "@/lib/languages";
 import styles from "./room.module.css";
 
 // Broader than SUPPORTED_LANGUAGES (@/lib/sandbox) on purpose: this list drives
