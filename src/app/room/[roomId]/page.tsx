@@ -8,43 +8,12 @@ import * as Y from "yjs";
 import { WebsocketProvider } from "y-websocket";
 import type { editor as MonacoEditorNS } from "monaco-editor";
 import { colorForSeed, identityFromSeed, type UserIdentity } from "@/lib/identity";
-import { SUPPORTED_LANGUAGES, type SupportedLanguage } from "@/lib/languages";
+import { DISPLAY_LANGUAGES, isExecutable, type DisplayLanguage } from "@/lib/languages";
 import SidePanel, { type ChatMessage } from "./SidePanel";
 import { recordRoomVisit } from "@/app/rooms/actions";
 import styles from "./room.module.css";
 
-// Broader than SUPPORTED_LANGUAGES (@/lib/languages) on purpose: this list drives
-// the editor's syntax highlighting only, which Monaco supports natively for
-// all of these. Execution stays restricted to SUPPORTED_LANGUAGES - the
-// server enforces that allow-list independently (src/app/api/execute/route.ts),
-// so widening this list can't widen what's actually runnable.
-const DISPLAY_LANGUAGES = [
-  { id: "javascript", label: "JavaScript" },
-  { id: "typescript", label: "TypeScript" },
-  { id: "python", label: "Python" },
-  { id: "java", label: "Java" },
-  { id: "csharp", label: "C#" },
-  { id: "cpp", label: "C++" },
-  { id: "c", label: "C" },
-  { id: "go", label: "Go" },
-  { id: "rust", label: "Rust" },
-  { id: "ruby", label: "Ruby" },
-  { id: "php", label: "PHP" },
-  { id: "swift", label: "Swift" },
-  { id: "kotlin", label: "Kotlin" },
-  { id: "sql", label: "SQL" },
-  { id: "shell", label: "Shell" },
-  { id: "html", label: "HTML" },
-  { id: "css", label: "CSS" },
-  { id: "json", label: "JSON" },
-  { id: "yaml", label: "YAML" },
-  { id: "markdown", label: "Markdown" },
-] as const;
-type Language = (typeof DISPLAY_LANGUAGES)[number]["id"];
-
-function isExecutable(language: Language): language is SupportedLanguage {
-  return (SUPPORTED_LANGUAGES as readonly string[]).includes(language);
-}
+type Language = DisplayLanguage;
 
 const WS_URL = process.env.NEXT_PUBLIC_WS_URL ?? "ws://localhost:1234";
 const DEFAULT_SEED_CODE = `console.log("Hello from JavaScript!");`;
