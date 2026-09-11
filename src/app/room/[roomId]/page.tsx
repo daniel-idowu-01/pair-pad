@@ -297,18 +297,27 @@ export default function RoomPage() {
     // Swaps in the new language's "hello world" only if the editor still
     // holds the previous language's untouched default (or is empty) -
     // never overwrites code someone in the room has actually written.
+    // Line endings are normalized before comparing: Monaco's own model can
+    // feed \r\n back into ytext, which would otherwise make an untouched
+    // default silently fail to match itself.
+    const normalize = (s: string) => s.replace(/\r\n/g, "\n");
     const ytext = ydoc.getText("monaco");
     const previousLanguage = readExecutionState(yExecution).language;
-    const currentText = ytext.toString();
-    const isUntouched = currentText.length === 0 || currentText === defaultCodeFor(previousLanguage);
+    const currentText = normalize(ytext.toString());
+    const isUntouched = currentText.length === 0 || currentText === normalize(defaultCodeFor(previousLanguage));
 
-    ydoc.transact(() => {
-      yExecution.set("language", next);
-      if (isUntouched) {
-        ytext.delete(0, ytext.length);
-        ytext.insert(0, defaultCodeFor(next));
-      }
-    });
+    ydoc.transact(() => yExecution.set("language", next));
+
+    if (isUntouched) {
+      // Goes through Monaco's own model API, not a direct ytext.delete()+
+      // insert() - that path hit a real y-monaco edge case where replacing
+      // a longer snippet with a shorter one left trailing lines from the
+      // old content stuck in the visible editor (confirmed: ytext itself
+      // was correct, but editorInstance.getValue() wasn't). setValue()
+      // goes through the same Monaco -> Yjs sync path a normal keystroke
+      // already uses correctly, sidestepping the bug entirely.
+      editorInstance?.getModel()?.setValue(defaultCodeFor(next));
+    }
   }
 
   async function handleRun() {
