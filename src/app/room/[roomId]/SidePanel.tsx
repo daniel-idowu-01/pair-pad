@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { UserIdentity } from "@/lib/identity";
 import styles from "./room.module.css";
 
@@ -23,21 +23,15 @@ type SidePanelProps = {
 
 type PanelTab = "chat" | "video";
 
-// meet.jit.si is a public, account-free Jitsi server - no signaling backend
-// of our own to build or maintain. Room names are global on that server, so
-// this reuses the room's own nanoid (already unguessable enough to serve as
-// pair-pad's room URL) rather than inventing a second secret.
-function jitsiRoomName(roomId: string) {
-  return `pairpad-${roomId}`;
-}
-
 // Rendered always (never conditionally unmounted) so toggling the panel
 // closed doesn't drop an in-progress video call or reset the chat scroll
 // position - visibility is CSS-only (see .sidePanel/.sidePanelOpen).
 export default function SidePanel({ open, onClose, roomId, identity, messages, onSendMessage }: SidePanelProps) {
   const [activeTab, setActiveTab] = useState<PanelTab>("chat");
   const [draft, setDraft] = useState("");
-  const [videoJoined, setVideoJoined] = useState(false);
+  const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  const [videoLoading, setVideoLoading] = useState(false);
+  const [videoError, setVideoError] = useState<string | null>(null);
   const messagesRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -45,10 +39,27 @@ export default function SidePanel({ open, onClose, roomId, identity, messages, o
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages]);
 
-  const jitsiUrl = useMemo(() => {
-    const displayName = encodeURIComponent(identity?.name ?? "Guest");
-    return `https://meet.jit.si/${jitsiRoomName(roomId)}#userInfo.displayName=%22${displayName}%22&config.prejoinPageEnabled=false`;
-  }, [roomId, identity]);
+  // The room's Daily.co call is provisioned server-side (needs a secret API
+  // key - see src/app/api/daily-room/route.ts) rather than built from a
+  // fixed URL pattern client-side, unlike the earlier Jitsi embed.
+  async function handleJoinVideo() {
+    setVideoLoading(true);
+    setVideoError(null);
+    try {
+      const res = await fetch("/api/daily-room", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ roomId }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Could not start the video call.");
+      setVideoUrl(data.url);
+    } catch (err) {
+      setVideoError(err instanceof Error ? err.message : "Could not start the video call.");
+    } finally {
+      setVideoLoading(false);
+    }
+  }
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -110,20 +121,26 @@ export default function SidePanel({ open, onClose, roomId, identity, messages, o
       </div>
 
       <div className={styles.panelBody} hidden={activeTab !== "video"}>
-        {videoJoined ? (
+        {videoUrl ? (
           <iframe
             className={styles.videoFrame}
-            src={jitsiUrl}
+            src={videoUrl}
             allow="camera; microphone; fullscreen; display-capture; autoplay"
           />
         ) : (
           <div className={styles.videoJoinWrap}>
             <p className={styles.modalSubtitle}>
-              Video calling is powered by Jitsi Meet. Joining opens a call scoped to this room and will ask for
+              Video calling is powered by Daily.co. Joining opens a call scoped to this room and will ask for
               camera/microphone access.
             </p>
-            <button type="button" className={styles.modalPrimaryButton} onClick={() => setVideoJoined(true)}>
-              Join video call
+            {videoError && <p className={styles.stderr}>{videoError}</p>}
+            <button
+              type="button"
+              className={styles.modalPrimaryButton}
+              onClick={handleJoinVideo}
+              disabled={videoLoading}
+            >
+              {videoLoading ? "Starting…" : "Join video call"}
             </button>
           </div>
         )}

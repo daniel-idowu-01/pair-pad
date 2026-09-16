@@ -37,7 +37,7 @@ const SIGNALS = [
   "mongo.persisted",
   "awareness.live",
   "chat.enabled",
-  "jitsi.ready",
+  "daily.ready",
 ];
 
 const STEPS_AFTER = [
