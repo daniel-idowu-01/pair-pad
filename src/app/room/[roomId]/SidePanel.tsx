@@ -53,18 +53,15 @@ function VideoTile({
   );
 }
 
-// Rendered always (never conditionally unmounted) so toggling the panel
-// closed doesn't drop an in-progress video call or reset the chat scroll
-// position - visibility is CSS-only (see .sidePanel/.sidePanelOpen).
+// Always rendered (visibility is CSS-only) so closing the panel doesn't
+// drop an in-progress call or reset chat scroll.
 export default function SidePanel({ open, onClose, roomId, identity, messages, onSendMessage }: SidePanelProps) {
   const [activeTab, setActiveTab] = useState<PanelTab>("chat");
   const [draft, setDraft] = useState("");
   const [joinedVideo, setJoinedVideo] = useState(false);
   const messagesRef = useRef<HTMLDivElement>(null);
 
-  // `active` is joinedVideo alone, not also gated on activeTab === "video" -
-  // switching to Chat must not drop an in-progress call, same reasoning as
-  // this panel staying mounted across open/close (see comment above).
+  // Not gated on activeTab too - switching to Chat must not drop the call.
   const mesh = useWebRTCMesh({ roomId, identity, active: joinedVideo });
 
   useEffect(() => {

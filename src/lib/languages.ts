@@ -1,21 +1,14 @@
 /**
- * Languages the sandbox can actually execute. Split out from sandbox.ts
- * because that module imports Node built-ins (node:child_process, node:fs,
- * ...) at module scope - fine for server-only code, but importing it from a
- * "use client" component (as src/app/room/[roomId]/page.tsx needs to, for
- * this exact list) pulls those Node built-ins into the browser bundle and
- * crashes Turbopack ("chunking context does not support external modules").
- * This file has no such imports, so it's safe on both sides.
+ * Split out from sandbox.ts because that module imports Node built-ins at
+ * module scope - fine server-side, but importing it from a client
+ * component crashes Turbopack. This file has no such imports.
  */
 export const SUPPORTED_LANGUAGES = ["javascript", "python"] as const;
 export type SupportedLanguage = (typeof SUPPORTED_LANGUAGES)[number];
 
-// Broader than SUPPORTED_LANGUAGES on purpose: this list drives the editor's
-// syntax highlighting (room page) and the language grid (landing page), both
-// of which Monaco supports natively for all of these. Execution stays
-// restricted to SUPPORTED_LANGUAGES - the server enforces that allow-list
-// independently (src/app/api/execute/route.ts), so widening this list can't
-// widen what's actually runnable.
+// Broader than SUPPORTED_LANGUAGES on purpose - drives syntax highlighting
+// only. Execution stays restricted to SUPPORTED_LANGUAGES, enforced
+// server-side (src/app/api/execute/route.ts).
 export const DISPLAY_LANGUAGES = [
   { id: "javascript", label: "JavaScript" },
   { id: "typescript", label: "TypeScript" },
@@ -44,10 +37,8 @@ export function isExecutable(language: string): language is SupportedLanguage {
   return (SUPPORTED_LANGUAGES as readonly string[]).includes(language);
 }
 
-// A small "hello world" per language, seeded into a brand-new room and
-// swapped in when the room page (see handleLanguageChange there) detects
-// the editor still holds a previous language's untouched default - never
-// overwrites anything a person has actually typed.
+// Seeded into a new room, and swapped in on language change only if the
+// editor still holds the previous default (see handleLanguageChange).
 const DEFAULT_CODE: Record<DisplayLanguage, string> = {
   javascript: `console.log("Hello from JavaScript!");`,
   typescript: `const message: string = "Hello from TypeScript!";\nconsole.log(message);`,

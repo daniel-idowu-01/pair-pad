@@ -25,12 +25,8 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable}`}>
       <body>
-        {/* Reveal.tsx fades sections in via JS (IntersectionObserver) - without
-            JS that "visible" class never gets added, so .reveal's opacity: 0
-            would hide that content permanently. This is the whole app's only
-            no-JS fallback, since everything else here (rooms, auth) requires
-            JS regardless - it just keeps a JS-disabled visit from hiding
-            real content. */}
+        {/* Without JS, Reveal.tsx's "visible" class never gets added, which
+            would hide that content permanently. */}
         <noscript>
           <style>{`.reveal { opacity: 1 !important; transform: none !important; }`}</style>
         </noscript>

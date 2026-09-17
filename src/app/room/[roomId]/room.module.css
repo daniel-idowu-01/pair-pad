@@ -394,13 +394,9 @@
   min-height: 0;
 }
 
-/* Both tabs' panelBody stay mounted (see SidePanel.tsx) so switching tabs
-   doesn't reset chat scroll or drop an in-progress video call - only the
-   inactive one gets [hidden]. Without this override, .panelBody's own
-   `display: flex` (an author rule) beats the browser's default
-   `[hidden] { display: none }` (equal specificity, but author wins over the
-   UA stylesheet), so the "hidden" tab would stay visible and stack on top
-   of the active one. */
+/* Without this, .panelBody's own `display: flex` beats the browser's
+   default `[hidden] { display: none }` (author styles win over UA), so the
+   hidden tab would stay visible and stack on top of the active one. */
 .panelBody[hidden] {
   display: none;
 }

@@ -1,10 +1,5 @@
-/*
- * Fixed dark theme, deliberately not tied to --background/--foreground
- * (which flip with prefers-color-scheme elsewhere in the app) - a landing
- * page is a brand surface, not the app UI, so it keeps one look regardless
- * of the visitor's system theme, the same way the design this is modeled on
- * does.
- */
+/* Fixed dark theme, not tied to --background/--foreground - a landing page
+   is a brand surface, not the app UI. */
 .page {
   --lp-bg: #0a0a0b;
   --lp-panel: #111113;
@@ -35,10 +30,8 @@
     linear-gradient(to right, rgba(255, 255, 255, 0.05) 1px, transparent 1px),
     linear-gradient(to bottom, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
   background-size: 64px 64px;
-  /* Two fades, not one - .page spans the whole page height, so a single
-     top-anchored fade (sized relative to that full height) would leave the
-     grid invisible well before the closing CTA section, where the
-     reference design shows it clearly again. */
+  /* Two fades: .page spans the full page height, so one top-anchored fade
+     would leave the grid invisible before the closing section. */
   mask-image:
     radial-gradient(ellipse 80% 35% at 50% 0%, black 30%, transparent 85%),
     radial-gradient(ellipse 80% 35% at 50% 100%, black 30%, transparent 85%);
@@ -246,10 +239,8 @@
   position: relative;
 }
 
-/* Small L-shaped registration marks peeking past the panel's corners - a
-   detail from the reference design, kept on a wrapper (not .heroPanel
-   itself) since the panel needs overflow: hidden for its own rounded
-   corners, which would otherwise clip these. */
+/* On a wrapper, not .heroPanel itself, since that needs overflow: hidden
+   for its rounded corners, which would clip these. */
 .heroPanelWrap::before,
 .heroPanelWrap::after {
   content: "";
@@ -730,11 +721,8 @@
   border-top: 1px solid var(--lp-border);
 }
 
-/* Deliberately a 3-column horizontal row (number | title | description),
-   not the stacked number-over-title-and-body pattern .stepRow (the
-   "after you join" section) uses above - two distinct numbered-list
-   treatments, matching the two different ones the reference design uses
-   for its two step lists. */
+/* A 3-column row, not the stacked .stepRow pattern above - two distinct
+   numbered-list treatments. */
 .waysStep {
   display: grid;
   grid-template-columns: 3rem minmax(0, 0.7fr) minmax(0, 1.3fr);

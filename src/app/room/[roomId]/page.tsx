@@ -71,32 +71,15 @@ export default function RoomPage() {
   const [editorInstance, setEditorInstance] = useState<MonacoEditorNS.IStandaloneCodeEditor | null>(
     null
   );
-  // @monaco-editor/react defaults to fetching Monaco from a CDN
-  // (cdn.jsdelivr.net) at whatever version its own loader is pinned to -
-  // independent of, and often different from, the monaco-editor version
-  // actually installed in node_modules (confirmed: CDN served 0.55.1 while
-  // node_modules/monaco-editor is 0.56.0). y-monaco's MonacoBinding needs to
-  // operate on the exact same monaco-editor module instance the rendered
-  // <Editor> uses - a version mismatch between the two is a plausible source
-  // of the "Canceled" unhandled rejections seen in dev. Pointing the loader
-  // at the local package (below) makes both sides use the one on disk, and
-  // also means the editor no longer depends on a CDN being reachable.
+  // Points @monaco-editor/react at the local monaco-editor install instead
+  // of its CDN default, so it can't drift out of version-sync with the
+  // instance y-monaco's MonacoBinding uses.
   const [monacoReady, setMonacoReady] = useState(false);
   useEffect(() => {
     let cancelled = false;
-    // The CDN loader also sets up Monaco's background workers transparently;
-    // local-instance mode doesn't, so they have to be configured explicitly.
-    // Monaco bundles rich language services (and their own dedicated
-    // workers) for JSON/CSS/HTML/TypeScript by default regardless of
-    // whether this app uses their IntelliSense features - the generic
-    // editor worker alone isn't enough once the "javascript"/"typescript"
-    // language mode is active, since it expects TS-specific worker methods
-    // (diagnostics, inlay hints, ...) the generic worker doesn't implement.
-    // Every other language here (python, go, rust, ...) has no bundled
-    // Monaco language service and falls through to the generic worker.
-    // Each case needs its own literal `new URL("...", import.meta.url)` -
-    // Turbopack's worker-bundling only recognizes static string literals at
-    // that exact call site, not a computed/variable path.
+    // Local-instance mode needs its workers configured explicitly (the CDN
+    // loader does this for you). One literal new URL(...) per language -
+    // Turbopack's worker-bundling only recognizes static string literals.
     (window as unknown as { MonacoEnvironment: { getWorker: (workerId: string, label: string) => Worker } }).MonacoEnvironment = {
       getWorker: (_workerId, label) => {
         switch (label) {
@@ -139,35 +122,22 @@ export default function RoomPage() {
     };
   }, []);
   const { data: session, status: sessionStatus } = useSession();
-  // Spectator (view-only) links are a Pro feature: generating one requires
-  // being signed in, same "signed in" proxy Stage 3 uses elsewhere for
-  // Pro-ish features (there's no billing yet). *Opening* a link that
-  // already carries ?view=1 doesn't require signing in, though - the
-  // restriction belongs to the link the host generated, not to whoever
-  // receives it, so a candidate/spectator doesn't need an account.
+  // Spectator links are Pro: generating one needs sign-in, but opening one
+  // doesn't - the restriction belongs to the host's link, not the viewer.
   const signedIn = sessionStatus === "authenticated" && !!session?.user;
   const searchParams = useSearchParams();
-  // ?name=... lets a demo/screen-recording force a specific display name
-  // (see docs/demo-recording/) instead of prompting - deterministic from the
-  // URL itself, so unlike localStorage below it's safe to read synchronously
-  // without a hydration-mismatch risk.
+  // For demo recordings (docs/demo-recording/): forces a display name
+  // instead of prompting. Safe to read synchronously, unlike localStorage.
   const nameOverride = searchParams.get("name");
-  // ?view=1 gives out a spectator link: same room, but the editor is
-  // read-only and Run/language controls are disabled, so an interview host
-  // can hand out a link that can watch but not edit. Deterministic from the
-  // URL like nameOverride above, so also safe to read synchronously.
+  // Spectator link: read-only editor, Run/language controls disabled.
   const isViewOnly = searchParams.get("view") === "1";
 
-  // undefined = haven't checked localStorage yet (avoids flashing the name
-  // prompt for a frame before we've had a chance to look); null = checked,
-  // nothing stored - prompt for one; string = a name is stored, use it.
+  // undefined = haven't checked localStorage yet; null = checked, nothing
+  // stored; string = a name is stored.
   const [storedName, setStoredName] = useState<string | null | undefined>(undefined);
   useEffect(() => {
     if (nameOverride) return;
-    // localStorage doesn't exist during SSR at all (unlike Math.random(),
-    // which just gives a different value, reading it there throws) - has to
-    // be deferred to an effect, same as the earlier random-identity fix this
-    // replaces (see git history) had to be.
+    // localStorage doesn't exist during SSR, so this can't run at module scope.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setStoredName(localStorage.getItem(NAME_STORAGE_KEY));
   }, [nameOverride]);
@@ -203,11 +173,9 @@ export default function RoomPage() {
     return anonymousIdentity;
   }, [session, anonymousIdentity]);
 
-  // Records this room into the signed-in user's "My rooms" history (see
-  // src/app/rooms/) - a plain upsert server action, so re-firing on an
-  // unrelated re-render is harmless, but keying on the user's id rather than
-  // the whole session object avoids re-calling it every time useSession()'s
-  // background token refresh hands back a new (but equivalent) object.
+  // Records this room into the signed-in user's "My rooms" history. Keyed
+  // on the user id, not the session object, so it doesn't re-fire on every
+  // background token refresh.
   const userId = session?.user?.id;
   useEffect(() => {
     if (userId && roomId) recordRoomVisit(roomId).catch(() => {});
@@ -217,12 +185,8 @@ export default function RoomPage() {
   const [copied, setCopied] = useState(false);
   const [copiedViewLink, setCopiedViewLink] = useState(false);
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>("connecting");
-  // Set when the collab server rejects the join outright (free-tier
-  // participant cap - see server/collab-server.mjs) rather than just being
-  // disconnected/reconnecting. y-websocket recognizes close codes in the
-  // 4400-4499 range as terminal and stops retrying on its own; this just
-  // captures the reason so the UI can explain why instead of showing an
-  // endless "connecting" spinner.
+  // Set when the collab server rejects the join outright (room at capacity)
+  // rather than just disconnecting - see server/collab-server.mjs.
   const [roomFullReason, setRoomFullReason] = useState<string | null>(null);
   const [execution, setExecution] = useState<ExecutionState>(IDLE_EXECUTION_STATE);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
@@ -254,11 +218,9 @@ export default function RoomPage() {
     setEditorInstance(editor);
   };
 
-  // Pushes every identity change (initial resolution, or a manual rename)
-  // straight into awareness, without needing to tear down and recreate the
-  // whole connection just because the display name or color changed - kept
-  // as a ref for the connection effect below to read at connect time, since
-  // that effect intentionally does NOT depend on identity (see there).
+  // Pushes identity changes into awareness without tearing down the
+  // connection - kept as a ref since the connection effect below doesn't
+  // depend on identity.
   useEffect(() => {
     identityRef.current = identity;
     if (identity) {
@@ -270,10 +232,7 @@ export default function RoomPage() {
     if (!editorInstance || !roomId) return;
 
     let cancelled = false;
-    // Clears a stale message from a previous roomId if this effect re-runs
-    // without a full remount (e.g. client-side navigation between rooms) -
-    // same precedent as the localStorage read below for a one-off reset
-    // that isn't "subscribe to an external system.".
+    // Clears a stale message if this effect re-runs for a different roomId.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setRoomFullReason(null);
     const ydoc = new Y.Doc();
@@ -313,17 +272,11 @@ export default function RoomPage() {
     yChat.observe(updateChatMessages);
     updateChatMessages();
 
-    // Bind only once BOTH the (async) y-monaco module has loaded and the
-    // initial sync with the server has completed, then seed default content
-    // in the same synchronous tick as binding creation. Doing these
-    // independently (as separate .then()/once() callbacks) left a window
-    // where a fast typist could insert text into ytext before the seed
-    // check ran, or vice versa, producing an interleaved CRDT mess in a
-    // brand-new room.
-    //
-    // y-monaco statically imports the `monaco-editor` package, which touches
-    // `window` at module scope - it can only be loaded in the browser, never
-    // during Next.js's server render of this "use client" component.
+    // Bind only once y-monaco has loaded AND the initial sync has completed,
+    // then seed in the same tick - doing these separately left a window
+    // where a fast typist could interleave keystrokes with the seed insert,
+    // corrupting the CRDT in a brand-new room. y-monaco is dynamically
+    // imported since it touches `window` at module scope.
     const syncPromise = new Promise<void>((resolve) => provider.once("sync", () => resolve()));
 
     Promise.all([import("y-monaco"), syncPromise]).then(([{ MonacoBinding }]) => {
@@ -361,12 +314,10 @@ export default function RoomPage() {
     const yExecution = yExecutionRef.current;
     if (!ydoc || !yExecution || isViewOnly) return;
 
-    // Swaps in the new language's "hello world" only if the editor still
-    // holds the previous language's untouched default (or is empty) -
-    // never overwrites code someone in the room has actually written.
-    // Line endings are normalized before comparing: Monaco's own model can
-    // feed \r\n back into ytext, which would otherwise make an untouched
-    // default silently fail to match itself.
+    // Only swap in the new default if the editor still holds the previous
+    // language's untouched default (or is empty) - never overwrite real
+    // code. Normalize line endings first: Monaco can feed \r\n back into
+    // ytext, which would make an untouched default fail to match itself.
     const normalize = (s: string) => s.replace(/\r\n/g, "\n");
     const ytext = ydoc.getText("monaco");
     const previousLanguage = readExecutionState(yExecution).language;
@@ -376,13 +327,9 @@ export default function RoomPage() {
     ydoc.transact(() => yExecution.set("language", next));
 
     if (isUntouched) {
-      // Goes through Monaco's own model API, not a direct ytext.delete()+
-      // insert() - that path hit a real y-monaco edge case where replacing
-      // a longer snippet with a shorter one left trailing lines from the
-      // old content stuck in the visible editor (confirmed: ytext itself
-      // was correct, but editorInstance.getValue() wasn't). setValue()
-      // goes through the same Monaco -> Yjs sync path a normal keystroke
-      // already uses correctly, sidestepping the bug entirely.
+      // Via Monaco's model API, not ytext.delete()+insert() directly - the
+      // latter hit a y-monaco edge case that left stale trailing lines in
+      // the visible editor when replacing a longer snippet with a shorter one.
       editorInstance?.getModel()?.setValue(defaultCodeFor(next));
     }
   }

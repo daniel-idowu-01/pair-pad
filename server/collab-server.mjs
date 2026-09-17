@@ -14,10 +14,9 @@
  * Mongo (debounced while active, and unconditionally on the last disconnect)
  * and reloaded from Mongo the next time anyone joins that room.
  *
- * This same process also relays WebRTC signaling for in-room video calls, on
- * a separate connection type distinguished by URL prefix (`/webrtc/<id>`,
- * see handleSignalingConnection) - plain JSON, no Yjs/Mongo involvement, kept
- * fully independent of the Room/Y.Doc logic above.
+ * This process also relays WebRTC signaling for video calls, on a separate
+ * connection type distinguished by URL prefix (`/webrtc/<id>`) - see
+ * handleSignalingConnection.
  */
 
 import http from "node:http";
@@ -36,45 +35,29 @@ const MESSAGE_AWARENESS = 1;
 const PING_INTERVAL_MS = 30_000;
 const SAVE_DEBOUNCE_MS = 3_000;
 
-// Free-tier cap on simultaneous collaborators per room. Close codes
-// 4400-4499 are y-websocket's own convention (see WebsocketProvider's
-// defaultShouldReconnect) for "the server made a deliberate decision that
-// reconnecting can't fix" - using one here means the client's provider
-// automatically stops retrying and emits a 'closed' event with this reason,
-// instead of endlessly reconnecting into the same rejection.
+// Free-tier cap on simultaneous collaborators per room. 4400-4499 is
+// y-websocket's convention for "don't bother reconnecting" (see
+// WebsocketProvider's defaultShouldReconnect), so the client stops retrying
+// instead of hammering the same rejection.
 const FREE_ROOM_CAP = 5;
 const ROOM_FULL_CLOSE_CODE = 4403;
 
-// WebRTC signaling relay - a second, independent connection type on this
-// same process/port, dispatched by URL prefix before any Yjs Room logic
-// runs (see wss.on("connection", ...) below). y-websocket's WebsocketProvider
-// exclusively owns onmessage on the Yjs sync connection and only understands
-// two message types, so signaling can't share that connection; Yjs awareness
-// is a last-write-wins state broadcast, a poor fit for a sequence of
-// trickled ICE candidates that could clobber each other. This is plain JSON
-// relay with no Y.Doc, no awarenessProtocol.Awareness, and no MongoDB -
-// presence + targeted message forwarding only. No participant cap here
-// either: a client only opens this once already accepted into the Yjs room
-// (gated client-side by "Join video call"), so FREE_ROOM_CAP on that
-// connection is the real enforcement point - duplicating it here would just
-// be redundant logic that could drift out of sync.
+// WebRTC signaling relay, kept separate from the Yjs connection below since
+// WebsocketProvider owns that socket's onmessage. Plain JSON, no Yjs/Mongo,
+// no cap check (a client only opens this after already being accepted into
+// the Yjs room, so FREE_ROOM_CAP there is the real enforcement point).
 const WEBRTC_PATH_PREFIX = "/webrtc/";
 /** @type {Map<string, Map<string, { conn: import("ws").WebSocket, identity: unknown }>>} roomId -> peerId -> peer */
 const signalingRooms = new Map();
 
 let documents = null; // Mongo collection, or null if persistence is unavailable
-// "rooms" is the Next.js app's own collection (src/lib/mongo.ts) - a row
-// here means at least one signed-in user has visited this room (see
-// src/app/rooms/actions.ts's recordRoomVisit). Its mere existence for a
-// given roomId is what lifts the free-tier cap below; nothing here writes
-// to it, only reads.
+// "rooms" is the Next.js app's collection (src/lib/mongo.ts) - a row here
+// means a signed-in user has visited this room, which lifts the free-tier
+// cap above. Read-only from here.
 let roomsCollection = null;
 
-// Retried, not a single attempt: on a server reboot, Docker's own restart
-// policy brings the Mongo container back up independently of (and not
-// necessarily before) this process starting, so the first connection
-// attempt can legitimately lose that race. ~60s of retrying covers a normal
-// boot; after that, fall back to no-persistence rather than block forever.
+// Retried: Docker's restart policy can bring Mongo back up after this
+// process starts, so the first attempt can legitimately lose that race.
 async function connectToMongo() {
   const RETRY_DELAY_MS = 5_000;
   const MAX_ATTEMPTS = 12;
@@ -115,11 +98,9 @@ async function loadDocState(name) {
   }
 }
 
-// Only called once a room is already at FREE_ROOM_CAP (see the connection
-// handler below) - normal-sized rooms never pay for this Mongo round trip.
-// Fails open (unlocked) on any error, same stance as the rest of this file
-// takes on Mongo being unavailable: a persistence hiccup shouldn't be the
-// reason someone can't join a room.
+// Only called once a room is already at FREE_ROOM_CAP, so normal-sized
+// rooms never pay for this query. Fails open on error - a Mongo hiccup
+// shouldn't block someone from joining.
 async function isRoomUnlocked(name) {
   if (!roomsCollection) return true;
   try {
@@ -262,11 +243,8 @@ function sendJSON(conn, msg) {
   }
 }
 
-// Dumb presence + targeted relay for WebRTC signaling - see the
-// signalingRooms comment above for why this can't share the Yjs connection
-// or awareness. "join" registers the peer and replies with the current
-// roster; "signal" (SDP offers/answers, trickled ICE candidates) is
-// forwarded only to the named target, never broadcast.
+// "join" registers the peer and replies with the current roster; "signal"
+// (SDP/ICE) is forwarded only to its named target, never broadcast.
 function handleSignalingConnection(conn, roomId) {
   let peerId = null;
 

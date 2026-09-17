@@ -10,13 +10,7 @@ import Reveal from "./Reveal";
 import styles from "./landing.module.css";
 
 // This page's own font pair, distinct from the Geist Sans/Mono the rest of
-// the app uses (see layout.tsx) - a landing page is a brand surface with its
-// own type identity, not the app UI. Space Grotesk's tight, single-story-'a'
-// geometric grotesque and JetBrains Mono's terminal-native monospace are the
-// closest self-hostable (next/font/google, no external CDN request) match to
-// the reference design's bold-display + monospace-label pairing. Scoped to
-// this route only via next/font's per-component className, so /room and
-// /rooms are unaffected.
+// the app uses - scoped to this route only, /room and /rooms are unaffected.
 const displaySans = Space_Grotesk({
   subsets: ["latin"],
   variable: "--font-landing-sans",

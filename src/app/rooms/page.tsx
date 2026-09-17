@@ -10,9 +10,7 @@ export default async function RoomsPage() {
   const userId = session?.user?.id;
   if (!userId) redirect("/");
 
-  // Same stance as server/collab-server.mjs on Mongo being unreachable:
-  // degrade to an empty/unavailable state rather than crashing the page -
-  // history is a nice-to-have, not something a room needs to function.
+  // Degrade to an unavailable state rather than crashing the page.
   let history: RoomHistoryDoc[] = [];
   let unavailable = false;
   try {

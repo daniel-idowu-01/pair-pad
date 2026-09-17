@@ -4,27 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import type { UserIdentity } from "@/lib/identity";
 
 /**
- * Peer-to-peer video/audio for a room - every participant connects directly
- * to every other participant (a mesh, no media server), signaled over a
- * second WebSocket connection to server/collab-server.mjs's /webrtc/<roomId>
- * path (see that file's handleSignalingConnection - a plain JSON relay,
- * fully independent of the Yjs sync connection this same room page also
- * holds). Fine for pair-pad's actual room sizes (pairing/interviews, a
- * handful of people) - a mesh's per-participant bandwidth/CPU cost grows
- * with room size, which is exactly why this wouldn't be the right call for
- * a room meant to hold dozens of people.
+ * Peer-to-peer video/audio - every participant connects directly to every
+ * other (a mesh, no media server), signaled over a second WebSocket to
+ * server/collab-server.mjs's /webrtc/<roomId> path. Fine for pair-pad's
+ * room sizes; wouldn't scale to dozens of people.
  *
- * Nothing here opens a socket or touches the camera/mic until `active` is
- * true (the room page only flips it on after an explicit "Join video call"
- * click) - consistent with every other camera/mic-adjacent gate already in
- * this app.
- *
- * STUN-only (Google's public server) - no TURN relay, since running one
- * (e.g. coturn) would be exactly the kind of new always-on server process
- * this feature was deliberately built to avoid. Peers behind symmetric NAT
- * or a restrictive corporate/campus firewall may fail to connect to each
- * other specifically, while everyone else in the room connects fine - see
- * README's Video calling section.
+ * STUN-only, no TURN (see README's Video calling section) - peers behind
+ * symmetric NAT or a strict firewall may fail to connect to each other.
  */
 
 const ICE_SERVERS: RTCIceServer[] = [{ urls: "stun:stun.l.google.com:19302" }];
@@ -216,14 +202,13 @@ export function useWebRTCMesh({
 
         switch (msg.type) {
           case "peers":
+            // We just joined - offer to everyone already here.
             for (const peer of msg.peers) {
-              // We just joined - offer to everyone already here.
               createPeer(peer.peerId, peer.identity, myPeerId < peer.peerId);
             }
             break;
           case "peer-joined":
-            // They'll offer to us (their "peers" roster includes us); just
-            // get a connection ready to receive it.
+            // They'll offer to us; just get a connection ready.
             createPeer(msg.peerId, msg.identity, myPeerId < msg.peerId);
             break;
           case "peer-left":
@@ -246,10 +231,7 @@ export function useWebRTCMesh({
       cancelled = true;
       socketRef.current?.close();
       socketRef.current = null;
-      // Reading meshPeersRef.current here is deliberate, not stale - it's a
-      // plain Map this hook manages itself (not a React-rendered node), and
-      // cleanup needs whatever peers actually exist at teardown time, not a
-      // snapshot from when the effect started.
+      // Deliberately reading the live ref, not a snapshot, for teardown.
       // eslint-disable-next-line react-hooks/exhaustive-deps
       for (const peerId of Array.from(meshPeersRef.current.keys())) closePeer(peerId);
       localStreamRef.current?.getTracks().forEach((t) => t.stop());
