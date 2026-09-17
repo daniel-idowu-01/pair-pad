@@ -10,6 +10,7 @@ const nextConfig: NextConfig = {
       "monaco-editor/esm/vs/editor/editor.api.js": "monaco-editor/editor/editor.api.js",
     },
   },
+  allowedDevOrigins: ["192.168.18.6"],
 };
 
 export default nextConfig;
