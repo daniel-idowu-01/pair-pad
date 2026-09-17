@@ -13,6 +13,11 @@
  * memory only while at least one client is connected; state is flushed to
  * Mongo (debounced while active, and unconditionally on the last disconnect)
  * and reloaded from Mongo the next time anyone joins that room.
+ *
+ * This same process also relays WebRTC signaling for in-room video calls, on
+ * a separate connection type distinguished by URL prefix (`/webrtc/<id>`,
+ * see handleSignalingConnection) - plain JSON, no Yjs/Mongo involvement, kept
+ * fully independent of the Room/Y.Doc logic above.
  */
 
 import http from "node:http";
@@ -39,6 +44,23 @@ const SAVE_DEBOUNCE_MS = 3_000;
 // instead of endlessly reconnecting into the same rejection.
 const FREE_ROOM_CAP = 5;
 const ROOM_FULL_CLOSE_CODE = 4403;
+
+// WebRTC signaling relay - a second, independent connection type on this
+// same process/port, dispatched by URL prefix before any Yjs Room logic
+// runs (see wss.on("connection", ...) below). y-websocket's WebsocketProvider
+// exclusively owns onmessage on the Yjs sync connection and only understands
+// two message types, so signaling can't share that connection; Yjs awareness
+// is a last-write-wins state broadcast, a poor fit for a sequence of
+// trickled ICE candidates that could clobber each other. This is plain JSON
+// relay with no Y.Doc, no awarenessProtocol.Awareness, and no MongoDB -
+// presence + targeted message forwarding only. No participant cap here
+// either: a client only opens this once already accepted into the Yjs room
+// (gated client-side by "Join video call"), so FREE_ROOM_CAP on that
+// connection is the real enforcement point - duplicating it here would just
+// be redundant logic that could drift out of sync.
+const WEBRTC_PATH_PREFIX = "/webrtc/";
+/** @type {Map<string, Map<string, { conn: import("ws").WebSocket, identity: unknown }>>} roomId -> peerId -> peer */
+const signalingRooms = new Map();
 
 let documents = null; // Mongo collection, or null if persistence is unavailable
 // "rooms" is the Next.js app's own collection (src/lib/mongo.ts) - a row
@@ -220,6 +242,93 @@ function roomNameFromUrl(url) {
   return decodeURIComponent(name) || "default";
 }
 
+function isWebrtcPath(url) {
+  const pathname = (url ?? "/").split("?")[0];
+  return pathname.startsWith(WEBRTC_PATH_PREFIX);
+}
+
+function webrtcRoomIdFromUrl(url) {
+  const pathname = (url ?? "/").split("?")[0];
+  const name = pathname.slice(WEBRTC_PATH_PREFIX.length);
+  return decodeURIComponent(name) || "default";
+}
+
+function sendJSON(conn, msg) {
+  if (conn.readyState !== conn.OPEN) return;
+  try {
+    conn.send(JSON.stringify(msg));
+  } catch {
+    conn.close();
+  }
+}
+
+// Dumb presence + targeted relay for WebRTC signaling - see the
+// signalingRooms comment above for why this can't share the Yjs connection
+// or awareness. "join" registers the peer and replies with the current
+// roster; "signal" (SDP offers/answers, trickled ICE candidates) is
+// forwarded only to the named target, never broadcast.
+function handleSignalingConnection(conn, roomId) {
+  let peerId = null;
+
+  conn.on("message", (data) => {
+    let msg;
+    try {
+      msg = JSON.parse(data.toString());
+    } catch {
+      return;
+    }
+
+    if (msg.type === "join" && typeof msg.peerId === "string" && msg.peerId) {
+      peerId = msg.peerId;
+      let peers = signalingRooms.get(roomId);
+      if (!peers) {
+        peers = new Map();
+        signalingRooms.set(roomId, peers);
+      }
+      const roster = Array.from(peers.entries()).map(([id, p]) => ({ peerId: id, identity: p.identity }));
+      peers.set(peerId, { conn, identity: msg.identity });
+      sendJSON(conn, { type: "peers", peers: roster });
+      for (const [id, p] of peers) {
+        if (id !== peerId) sendJSON(p.conn, { type: "peer-joined", peerId, identity: msg.identity });
+      }
+      return;
+    }
+
+    if (msg.type === "signal" && peerId && typeof msg.to === "string") {
+      const peers = signalingRooms.get(roomId);
+      const target = peers?.get(msg.to);
+      if (target) sendJSON(target.conn, { type: "signal", from: peerId, data: msg.data });
+    }
+  });
+
+  let isAlive = true;
+  conn.on("pong", () => {
+    isAlive = true;
+  });
+  const pingInterval = setInterval(() => {
+    if (!isAlive) {
+      conn.terminate();
+      return;
+    }
+    isAlive = false;
+    try {
+      conn.ping();
+    } catch {
+      /* connection already closing */
+    }
+  }, PING_INTERVAL_MS);
+
+  conn.on("close", () => {
+    clearInterval(pingInterval);
+    if (!peerId) return;
+    const peers = signalingRooms.get(roomId);
+    if (!peers) return;
+    peers.delete(peerId);
+    for (const [, p] of peers) sendJSON(p.conn, { type: "peer-left", peerId });
+    if (peers.size === 0) signalingRooms.delete(roomId);
+  });
+}
+
 const server = http.createServer((req, res) => {
   res.writeHead(200, { "Content-Type": "text/plain" });
   res.end("pair-pad collab server\n");
@@ -228,6 +337,11 @@ const server = http.createServer((req, res) => {
 const wss = new WebSocketServer({ server });
 
 wss.on("connection", async (conn, req) => {
+  if (isWebrtcPath(req.url)) {
+    handleSignalingConnection(conn, webrtcRoomIdFromUrl(req.url));
+    return;
+  }
+
   conn.binaryType = "arraybuffer";
   const roomName = roomNameFromUrl(req.url);
   const room = await getOrCreateRoom(roomName);

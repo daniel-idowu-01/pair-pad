@@ -37,7 +37,7 @@ const SIGNALS = [
   "mongo.persisted",
   "awareness.live",
   "chat.enabled",
-  "daily.ready",
+  "webrtc.mesh",
 ];
 
 const STEPS_AFTER = [

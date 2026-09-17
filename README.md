@@ -431,6 +431,59 @@ and lands correctly in the model the whole time, and everything resyncs
 automatically once the server comes back - turns green again with no
 manual reconnect and no data loss.
 
+## Video calling
+
+Each room can also carry a live video/audio call, entirely peer-to-peer -
+every participant's browser connects directly to every other participant's
+(a mesh), with no media server and no third party in between.
+
+**Why not an embed.** The first attempt embedded `meet.jit.si` (Jitsi's free
+public server) in an iframe; that server intentionally disconnects any
+embedded (non-`meet.jit.si`-origin) call after 5 minutes, to push embedders
+toward Jitsi's paid hosted product. The next attempt switched to Daily.co,
+which supports real embedding - but requires a credit card on file just to
+get a usable API key, a hard blocker for a project with no revenue behind
+it. Self-hosting a media server (Jitsi's own stack, or something like
+LiveKit) was the remaining "supported" path, but adds a genuinely heavy new
+always-on service to what's otherwise a single-VM deployment. A DIY
+peer-to-peer mesh sidesteps all three problems at once, at the cost of not
+scaling past a handful of participants - an easy trade for pair-pad's
+actual room sizes (pairing sessions, interviews).
+
+**Signaling rides a second WebSocket connection, not the Yjs one.**
+`y-websocket`'s `WebsocketProvider` (used for the editor sync connection,
+see Real-time sync above) exclusively owns its connection's `onmessage`
+handler and only understands two message types - an unrecognized third type
+logs an error rather than being ignored. Yjs awareness (already used for
+cursor presence) was also considered and rejected: it's a last-write-wins
+state broadcast per client, a poor fit for a sequence of trickled ICE
+candidates that could clobber each other before being read. Instead, the
+room page opens a *second*, independent `WebSocket` straight to
+`server/collab-server.mjs`, on a path distinguished by prefix
+(`/webrtc/<roomId>` vs. the existing `/<roomId>`) - see
+`handleSignalingConnection` in that file. It's a plain JSON relay (join a
+room, get the current peer roster, forward SDP offers/answers and ICE
+candidates to a named target peer) with zero Yjs or MongoDB involvement,
+structurally independent of the `Room`/`Y.Doc` logic in the same file. No
+deploy changes were needed - `deploy/Caddyfile` already proxies all of
+`/collab/*` to this same process.
+
+**Perfect negotiation** (the standard pattern for WebRTC connections where
+either side might initiate an offer) resolves the glare that happens when
+two peers' connections both fire `onnegotiationneeded` around the same
+time - unavoidable in a mesh with no server-assigned "who offers first"
+role. Each pair of peers deterministically agrees on which side is "polite"
+(a plain string comparison of their session-local peer IDs - both sides
+compute the same answer independently, no coordination needed), and the
+polite side backs off on a collision instead of both sides racing.
+
+**Known limitation: STUN only, no TURN.** NAT traversal uses a public STUN
+server; there's no TURN relay, since running one (e.g. `coturn`) would be
+exactly the kind of new always-on server process this feature was built to
+avoid. A peer behind symmetric NAT or a restrictive corporate/campus
+firewall may fail to connect to others in the same room specifically, while
+everyone else connects fine.
+
 ## Tech stack
 
 - **Framework**: Next.js (App Router)
@@ -442,5 +495,7 @@ manual reconnect and no data loss.
 - **Auth**: GitHub OAuth via Auth.js v5 (`next-auth@beta`) - see Auth, above
 - **Execution**: direct per-run Docker containers (`node:20-alpine`,
   `python:3.12-alpine`) - see [src/lib/sandbox.ts](src/lib/sandbox.ts)
+- **Video calling**: peer-to-peer WebRTC mesh, signaled over a second
+  WebSocket connection on the same collab server - see Video calling, above
 
 Deployment lands in a later milestone.

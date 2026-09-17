@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { UserIdentity } from "@/lib/identity";
+import { useWebRTCMesh } from "./useWebRTCMesh";
 import styles from "./room.module.css";
 
 export type ChatMessage = {
@@ -23,43 +24,53 @@ type SidePanelProps = {
 
 type PanelTab = "chat" | "video";
 
+// A <video> bound to a MediaStream - srcObject isn't a plain HTML attribute,
+// so it has to be set imperatively rather than passed as a prop.
+function VideoTile({
+  stream,
+  label,
+  color,
+  muted,
+}: {
+  stream: MediaStream | null;
+  label: string;
+  color?: string;
+  muted?: boolean;
+}) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    if (videoRef.current) videoRef.current.srcObject = stream;
+  }, [stream]);
+
+  return (
+    <div className={styles.videoTile}>
+      <video ref={videoRef} autoPlay playsInline muted={muted} className={styles.videoTileMedia} />
+      <span className={styles.videoTileLabel} style={color ? { backgroundColor: color } : undefined}>
+        {label}
+      </span>
+    </div>
+  );
+}
+
 // Rendered always (never conditionally unmounted) so toggling the panel
 // closed doesn't drop an in-progress video call or reset the chat scroll
 // position - visibility is CSS-only (see .sidePanel/.sidePanelOpen).
 export default function SidePanel({ open, onClose, roomId, identity, messages, onSendMessage }: SidePanelProps) {
   const [activeTab, setActiveTab] = useState<PanelTab>("chat");
   const [draft, setDraft] = useState("");
-  const [videoUrl, setVideoUrl] = useState<string | null>(null);
-  const [videoLoading, setVideoLoading] = useState(false);
-  const [videoError, setVideoError] = useState<string | null>(null);
+  const [joinedVideo, setJoinedVideo] = useState(false);
   const messagesRef = useRef<HTMLDivElement>(null);
+
+  // `active` is joinedVideo alone, not also gated on activeTab === "video" -
+  // switching to Chat must not drop an in-progress call, same reasoning as
+  // this panel staying mounted across open/close (see comment above).
+  const mesh = useWebRTCMesh({ roomId, identity, active: joinedVideo });
 
   useEffect(() => {
     const el = messagesRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages]);
-
-  // The room's Daily.co call is provisioned server-side (needs a secret API
-  // key - see src/app/api/daily-room/route.ts) rather than built from a
-  // fixed URL pattern client-side, unlike the earlier Jitsi embed.
-  async function handleJoinVideo() {
-    setVideoLoading(true);
-    setVideoError(null);
-    try {
-      const res = await fetch("/api/daily-room", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ roomId }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Could not start the video call.");
-      setVideoUrl(data.url);
-    } catch (err) {
-      setVideoError(err instanceof Error ? err.message : "Could not start the video call.");
-    } finally {
-      setVideoLoading(false);
-    }
-  }
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -68,6 +79,8 @@ export default function SidePanel({ open, onClose, roomId, identity, messages, o
     onSendMessage(trimmed);
     setDraft("");
   }
+
+  const remotePeers = Array.from(mesh.peers.entries());
 
   return (
     <div className={`${styles.sidePanel} ${open ? styles.sidePanelOpen : ""}`}>
@@ -121,26 +134,46 @@ export default function SidePanel({ open, onClose, roomId, identity, messages, o
       </div>
 
       <div className={styles.panelBody} hidden={activeTab !== "video"}>
-        {videoUrl ? (
-          <iframe
-            className={styles.videoFrame}
-            src={videoUrl}
-            allow="camera; microphone; fullscreen; display-capture; autoplay"
-          />
+        {joinedVideo ? (
+          <>
+            <div className={styles.videoGrid}>
+              <VideoTile stream={mesh.localStream} label={`${identity?.name ?? "You"} (you)`} muted />
+              {remotePeers.map(([peerId, peer]) => (
+                <VideoTile
+                  key={peerId}
+                  stream={peer.stream}
+                  label={peer.identity?.name ?? "Guest"}
+                  color={peer.identity?.color}
+                />
+              ))}
+            </div>
+            {mesh.error && <p className={styles.stderr}>{mesh.error}</p>}
+            <div className={styles.videoControls}>
+              <button type="button" className={styles.copyButton} onClick={mesh.toggleMic}>
+                {mesh.micEnabled ? "Mute" : "Unmute"}
+              </button>
+              <button type="button" className={styles.copyButton} onClick={mesh.toggleCam}>
+                {mesh.camEnabled ? "Camera off" : "Camera on"}
+              </button>
+              <button type="button" className={styles.leaveCallButton} onClick={() => setJoinedVideo(false)}>
+                Leave call
+              </button>
+            </div>
+          </>
         ) : (
           <div className={styles.videoJoinWrap}>
             <p className={styles.modalSubtitle}>
-              Video calling is powered by Daily.co. Joining opens a call scoped to this room and will ask for
-              camera/microphone access.
+              Video calling is peer-to-peer, directly between browsers in this room - no third-party call
+              service involved. Joining will ask for camera/microphone access.
             </p>
-            {videoError && <p className={styles.stderr}>{videoError}</p>}
             <button
               type="button"
               className={styles.modalPrimaryButton}
-              onClick={handleJoinVideo}
-              disabled={videoLoading}
+              onClick={() => setJoinedVideo(true)}
+              disabled={!identity}
+              title={identity ? undefined : "Pick a name first"}
             >
-              {videoLoading ? "Starting…" : "Join video call"}
+              Join video call
             </button>
           </div>
         )}
