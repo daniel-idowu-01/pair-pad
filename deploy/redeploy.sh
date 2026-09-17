@@ -50,7 +50,15 @@ npm ci
 # --- 3/4. Build (NEXT_PUBLIC_* vars are baked in at build time, so a stale
 # build silently keeps old values - never just restart after an .env change).
 ENV_FILE="$APP_DIR/.env.production"
-[ -f "$ENV_FILE" ] || fail "$ENV_FILE is missing - required for NEXT_PUBLIC_* build-time vars"
+[ -f "$ENV_FILE" ] || ENV_FILE="$APP_DIR/.env"
+[ -f "$ENV_FILE" ] || fail "neither .env.production nor .env found in $APP_DIR - required for NEXT_PUBLIC_* build-time vars"
+echo "Using env file: $ENV_FILE"
+
+# NextAuth throws a generic "server configuration" error with either of these
+# missing - not always obvious from the symptom, so check explicitly here.
+for var in AUTH_SECRET AUTH_URL; do
+  grep -qE "^${var}=.+" "$ENV_FILE" || echo "WARNING: $var is not set in $ENV_FILE - sign-in will fail with a 'server configuration' error." >&2
+done
 
 NEEDS_BUILD=true
 if $SKIP_BUILD; then
