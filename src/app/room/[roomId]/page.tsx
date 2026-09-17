@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import { signIn, signOut, useSession } from "next-auth/react";
-import Editor, { OnMount } from "@monaco-editor/react";
+import Editor, { OnMount, loader as monacoLoader } from "@monaco-editor/react";
 import * as Y from "yjs";
 import { WebsocketProvider } from "y-websocket";
 import type { editor as MonacoEditorNS } from "monaco-editor";
@@ -71,6 +71,73 @@ export default function RoomPage() {
   const [editorInstance, setEditorInstance] = useState<MonacoEditorNS.IStandaloneCodeEditor | null>(
     null
   );
+  // @monaco-editor/react defaults to fetching Monaco from a CDN
+  // (cdn.jsdelivr.net) at whatever version its own loader is pinned to -
+  // independent of, and often different from, the monaco-editor version
+  // actually installed in node_modules (confirmed: CDN served 0.55.1 while
+  // node_modules/monaco-editor is 0.56.0). y-monaco's MonacoBinding needs to
+  // operate on the exact same monaco-editor module instance the rendered
+  // <Editor> uses - a version mismatch between the two is a plausible source
+  // of the "Canceled" unhandled rejections seen in dev. Pointing the loader
+  // at the local package (below) makes both sides use the one on disk, and
+  // also means the editor no longer depends on a CDN being reachable.
+  const [monacoReady, setMonacoReady] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    // The CDN loader also sets up Monaco's background workers transparently;
+    // local-instance mode doesn't, so they have to be configured explicitly.
+    // Monaco bundles rich language services (and their own dedicated
+    // workers) for JSON/CSS/HTML/TypeScript by default regardless of
+    // whether this app uses their IntelliSense features - the generic
+    // editor worker alone isn't enough once the "javascript"/"typescript"
+    // language mode is active, since it expects TS-specific worker methods
+    // (diagnostics, inlay hints, ...) the generic worker doesn't implement.
+    // Every other language here (python, go, rust, ...) has no bundled
+    // Monaco language service and falls through to the generic worker.
+    // Each case needs its own literal `new URL("...", import.meta.url)` -
+    // Turbopack's worker-bundling only recognizes static string literals at
+    // that exact call site, not a computed/variable path.
+    (window as unknown as { MonacoEnvironment: { getWorker: (workerId: string, label: string) => Worker } }).MonacoEnvironment = {
+      getWorker: (_workerId, label) => {
+        switch (label) {
+          case "json":
+            return new Worker(new URL("monaco-editor/language/json/json.worker.js", import.meta.url), {
+              type: "module",
+            });
+          case "css":
+          case "scss":
+          case "less":
+            return new Worker(new URL("monaco-editor/language/css/css.worker.js", import.meta.url), {
+              type: "module",
+            });
+          case "html":
+          case "handlebars":
+          case "razor":
+            return new Worker(new URL("monaco-editor/language/html/html.worker.js", import.meta.url), {
+              type: "module",
+            });
+          case "typescript":
+          case "javascript":
+            return new Worker(
+              new URL("monaco-editor/language/typescript/ts.worker.js", import.meta.url),
+              { type: "module" }
+            );
+          default:
+            return new Worker(new URL("monaco-editor/editor/editor.worker.js", import.meta.url), {
+              type: "module",
+            });
+        }
+      },
+    };
+    import("monaco-editor").then((monaco) => {
+      if (cancelled) return;
+      monacoLoader.config({ monaco });
+      setMonacoReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const { data: session, status: sessionStatus } = useSession();
   // Spectator (view-only) links are a Pro feature: generating one requires
   // being signed in, same "signed in" proxy Stage 3 uses elsewhere for
@@ -588,18 +655,22 @@ export default function RoomPage() {
 
       <div className={styles.body}>
         <div className={styles.editorWrap}>
-          <Editor
-            height="100%"
-            language={execution.language}
-            theme="vs-dark"
-            onMount={handleEditorMount}
-            options={{
-              minimap: { enabled: false },
-              fontSize: 14,
-              automaticLayout: true,
-              readOnly: isViewOnly,
-            }}
-          />
+          {monacoReady ? (
+            <Editor
+              height="100%"
+              language={execution.language}
+              theme="vs-dark"
+              onMount={handleEditorMount}
+              options={{
+                minimap: { enabled: false },
+                fontSize: 14,
+                automaticLayout: true,
+                readOnly: isViewOnly,
+              }}
+            />
+          ) : (
+            <div className={styles.editorLoading}>Loading editor…</div>
+          )}
         </div>
 
         <div className={styles.outputWrap}>

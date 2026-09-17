@@ -268,6 +268,16 @@
   min-height: 0;
 }
 
+.editorLoading {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  font-size: 0.9rem;
+  background: #1e1e1e; /* matches Monaco's vs-dark background, avoids a flash */
+}
+
 .outputWrap {
   flex: 1;
   min-height: 140px;
