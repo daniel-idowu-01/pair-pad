@@ -37,7 +37,7 @@ trap 'echo "ERROR: redeploy failed (see above)." >&2' ERR
 # --- 1. Pull latest code ---------------------------------------------------
 step "Pulling latest code"
 [ -d .git ] || fail "$APP_DIR is not a git checkout"
-[ -z "$(git status --porcelain)" ] || fail "working tree has uncommitted changes - resolve or stash before redeploying"
+[ -z "$(git status --porcelain --untracked-files=no)" ] || fail "working tree has uncommitted changes - resolve or stash before redeploying"
 BRANCH="$(git branch --show-current)"
 [ -n "$BRANCH" ] || fail "not on a branch (detached HEAD) - checkout the deploy branch first"
 git fetch origin
