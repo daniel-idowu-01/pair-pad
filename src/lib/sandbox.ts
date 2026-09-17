@@ -16,9 +16,9 @@ import { mkdtemp, rm, writeFile, chmod  } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
+import { SUPPORTED_LANGUAGES, type SupportedLanguage } from "@/lib/languages";
 
-export const SUPPORTED_LANGUAGES = ["javascript", "python"] as const;
-export type SupportedLanguage = (typeof SUPPORTED_LANGUAGES)[number];
+export { SUPPORTED_LANGUAGES, type SupportedLanguage };
 
 export type ExecuteResult = {
   stdout: string;

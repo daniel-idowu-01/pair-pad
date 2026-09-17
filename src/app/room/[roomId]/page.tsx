@@ -2,18 +2,20 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
-import { useSession } from "next-auth/react";
-import Editor, { OnMount } from "@monaco-editor/react";
+import { signIn, signOut, useSession } from "next-auth/react";
+import Editor, { OnMount, loader as monacoLoader } from "@monaco-editor/react";
 import * as Y from "yjs";
 import { WebsocketProvider } from "y-websocket";
 import type { editor as MonacoEditorNS } from "monaco-editor";
 import { colorForSeed, identityFromSeed, type UserIdentity } from "@/lib/identity";
+import { DISPLAY_LANGUAGES, defaultCodeFor, isExecutable, type DisplayLanguage } from "@/lib/languages";
+import SidePanel, { type ChatMessage } from "./SidePanel";
+import { recordRoomVisit } from "@/app/rooms/actions";
 import styles from "./room.module.css";
 
-type Language = "javascript" | "python";
+type Language = DisplayLanguage;
 
 const WS_URL = process.env.NEXT_PUBLIC_WS_URL ?? "ws://localhost:1234";
-const DEFAULT_SEED_CODE = `console.log("Hello from JavaScript!");`;
 const DEFAULT_LANGUAGE: Language = "javascript";
 
 type ExecuteResponse = {
@@ -69,23 +71,73 @@ export default function RoomPage() {
   const [editorInstance, setEditorInstance] = useState<MonacoEditorNS.IStandaloneCodeEditor | null>(
     null
   );
-  const { data: session } = useSession();
-  // ?name=... lets a demo/screen-recording force a specific display name
-  // (see docs/demo-recording/) instead of prompting - deterministic from the
-  // URL itself, so unlike localStorage below it's safe to read synchronously
-  // without a hydration-mismatch risk.
-  const nameOverride = useSearchParams().get("name");
+  // Points @monaco-editor/react at the local monaco-editor install instead
+  // of its CDN default, so it can't drift out of version-sync with the
+  // instance y-monaco's MonacoBinding uses.
+  const [monacoReady, setMonacoReady] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    // Local-instance mode needs its workers configured explicitly (the CDN
+    // loader does this for you). One literal new URL(...) per language -
+    // Turbopack's worker-bundling only recognizes static string literals.
+    (window as unknown as { MonacoEnvironment: { getWorker: (workerId: string, label: string) => Worker } }).MonacoEnvironment = {
+      getWorker: (_workerId, label) => {
+        switch (label) {
+          case "json":
+            return new Worker(new URL("monaco-editor/language/json/json.worker.js", import.meta.url), {
+              type: "module",
+            });
+          case "css":
+          case "scss":
+          case "less":
+            return new Worker(new URL("monaco-editor/language/css/css.worker.js", import.meta.url), {
+              type: "module",
+            });
+          case "html":
+          case "handlebars":
+          case "razor":
+            return new Worker(new URL("monaco-editor/language/html/html.worker.js", import.meta.url), {
+              type: "module",
+            });
+          case "typescript":
+          case "javascript":
+            return new Worker(
+              new URL("monaco-editor/language/typescript/ts.worker.js", import.meta.url),
+              { type: "module" }
+            );
+          default:
+            return new Worker(new URL("monaco-editor/editor/editor.worker.js", import.meta.url), {
+              type: "module",
+            });
+        }
+      },
+    };
+    import("monaco-editor").then((monaco) => {
+      if (cancelled) return;
+      monacoLoader.config({ monaco });
+      setMonacoReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  const { data: session, status: sessionStatus } = useSession();
+  // Spectator links are Pro: generating one needs sign-in, but opening one
+  // doesn't - the restriction belongs to the host's link, not the viewer.
+  const signedIn = sessionStatus === "authenticated" && !!session?.user;
+  const searchParams = useSearchParams();
+  // For demo recordings (docs/demo-recording/): forces a display name
+  // instead of prompting. Safe to read synchronously, unlike localStorage.
+  const nameOverride = searchParams.get("name");
+  // Spectator link: read-only editor, Run/language controls disabled.
+  const isViewOnly = searchParams.get("view") === "1";
 
-  // undefined = haven't checked localStorage yet (avoids flashing the name
-  // prompt for a frame before we've had a chance to look); null = checked,
-  // nothing stored - prompt for one; string = a name is stored, use it.
+  // undefined = haven't checked localStorage yet; null = checked, nothing
+  // stored; string = a name is stored.
   const [storedName, setStoredName] = useState<string | null | undefined>(undefined);
   useEffect(() => {
     if (nameOverride) return;
-    // localStorage doesn't exist during SSR at all (unlike Math.random(),
-    // which just gives a different value, reading it there throws) - has to
-    // be deferred to an effect, same as the earlier random-identity fix this
-    // replaces (see git history) had to be.
+    // localStorage doesn't exist during SSR, so this can't run at module scope.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setStoredName(localStorage.getItem(NAME_STORAGE_KEY));
   }, [nameOverride]);
@@ -120,25 +172,55 @@ export default function RoomPage() {
     }
     return anonymousIdentity;
   }, [session, anonymousIdentity]);
+
+  // Records this room into the signed-in user's "My rooms" history. Keyed
+  // on the user id, not the session object, so it doesn't re-fire on every
+  // background token refresh.
+  const userId = session?.user?.id;
+  useEffect(() => {
+    if (userId && roomId) recordRoomVisit(roomId).catch(() => {});
+  }, [userId, roomId]);
+
   const [remoteUsers, setRemoteUsers] = useState<Record<number, UserIdentity>>({});
   const [copied, setCopied] = useState(false);
+  const [copiedViewLink, setCopiedViewLink] = useState(false);
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>("connecting");
+  // Set when the collab server rejects the join outright (room at capacity)
+  // rather than just disconnecting - see server/collab-server.mjs.
+  const [roomFullReason, setRoomFullReason] = useState<string | null>(null);
   const [execution, setExecution] = useState<ExecutionState>(IDLE_EXECUTION_STATE);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [lastSeenChatCount, setLastSeenChatCount] = useState(0);
 
   const ydocRef = useRef<Y.Doc | null>(null);
   const yExecutionRef = useRef<Y.Map<unknown> | null>(null);
+  const yChatRef = useRef<Y.Array<ChatMessage> | null>(null);
   const providerRef = useRef<WebsocketProvider | null>(null);
   const identityRef = useRef<UserIdentity | null>(null);
+
+  const unreadChatCount = panelOpen ? 0 : Math.max(0, chatMessages.length - lastSeenChatCount);
+
+  // Marks every message visible right now as "seen" - called on both open
+  // and close, since either transition means the user just looked at (or
+  // stopped looking at) the current message list.
+  function toggleChatPanel() {
+    setLastSeenChatCount(chatMessages.length);
+    setPanelOpen((o) => !o);
+  }
+
+  function closeChatPanel() {
+    setLastSeenChatCount(chatMessages.length);
+    setPanelOpen(false);
+  }
 
   const handleEditorMount: OnMount = (editor) => {
     setEditorInstance(editor);
   };
 
-  // Pushes every identity change (initial resolution, or a manual rename)
-  // straight into awareness, without needing to tear down and recreate the
-  // whole connection just because the display name or color changed - kept
-  // as a ref for the connection effect below to read at connect time, since
-  // that effect intentionally does NOT depend on identity (see there).
+  // Pushes identity changes into awareness without tearing down the
+  // connection - kept as a ref since the connection effect below doesn't
+  // depend on identity.
   useEffect(() => {
     identityRef.current = identity;
     if (identity) {
@@ -150,12 +232,17 @@ export default function RoomPage() {
     if (!editorInstance || !roomId) return;
 
     let cancelled = false;
+    // Clears a stale message if this effect re-runs for a different roomId.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setRoomFullReason(null);
     const ydoc = new Y.Doc();
     const provider = new WebsocketProvider(WS_URL, roomId, ydoc);
     const ytext = ydoc.getText("monaco");
     const yExecution = ydoc.getMap("execution");
+    const yChat = ydoc.getArray<ChatMessage>("chat");
     ydocRef.current = ydoc;
     yExecutionRef.current = yExecution;
+    yChatRef.current = yChat;
     providerRef.current = provider;
     let binding: InstanceType<typeof import("y-monaco").MonacoBinding> | undefined;
 
@@ -163,6 +250,7 @@ export default function RoomPage() {
       provider.awareness.setLocalStateField("user", identityRef.current);
     }
     provider.on("status", ({ status }: { status: ConnectionStatus }) => setConnectionStatus(status));
+    provider.on("closed", ({ reason }: { code: number; reason: string }) => setRoomFullReason(reason));
 
     const updateRemoteUsers = () => {
       const next: Record<number, UserIdentity> = {};
@@ -180,17 +268,15 @@ export default function RoomPage() {
     yExecution.observe(updateExecutionState);
     updateExecutionState();
 
-    // Bind only once BOTH the (async) y-monaco module has loaded and the
-    // initial sync with the server has completed, then seed default content
-    // in the same synchronous tick as binding creation. Doing these
-    // independently (as separate .then()/once() callbacks) left a window
-    // where a fast typist could insert text into ytext before the seed
-    // check ran, or vice versa, producing an interleaved CRDT mess in a
-    // brand-new room.
-    //
-    // y-monaco statically imports the `monaco-editor` package, which touches
-    // `window` at module scope - it can only be loaded in the browser, never
-    // during Next.js's server render of this "use client" component.
+    const updateChatMessages = () => setChatMessages(yChat.toArray());
+    yChat.observe(updateChatMessages);
+    updateChatMessages();
+
+    // Bind only once y-monaco has loaded AND the initial sync has completed,
+    // then seed in the same tick - doing these separately left a window
+    // where a fast typist could interleave keystrokes with the seed insert,
+    // corrupting the CRDT in a brand-new room. y-monaco is dynamically
+    // imported since it touches `window` at module scope.
     const syncPromise = new Promise<void>((resolve) => provider.once("sync", () => resolve()));
 
     Promise.all([import("y-monaco"), syncPromise]).then(([{ MonacoBinding }]) => {
@@ -200,7 +286,7 @@ export default function RoomPage() {
         binding = new MonacoBinding(ytext, model, new Set([editorInstance]), provider.awareness);
         if (ytext.length === 0) {
           ydoc.transact(() => {
-            ytext.insert(0, DEFAULT_SEED_CODE);
+            ytext.insert(0, defaultCodeFor(DEFAULT_LANGUAGE));
             yExecution.set("language", DEFAULT_LANGUAGE);
             yExecution.set("status", "idle");
           });
@@ -212,11 +298,13 @@ export default function RoomPage() {
       cancelled = true;
       provider.awareness.off("change", updateRemoteUsers);
       yExecution.unobserve(updateExecutionState);
+      yChat.unobserve(updateChatMessages);
       binding?.destroy();
       provider.destroy();
       ydoc.destroy();
       ydocRef.current = null;
       yExecutionRef.current = null;
+      yChatRef.current = null;
       providerRef.current = null;
     };
   }, [editorInstance, roomId]);
@@ -224,14 +312,32 @@ export default function RoomPage() {
   function handleLanguageChange(next: Language) {
     const ydoc = ydocRef.current;
     const yExecution = yExecutionRef.current;
-    if (!ydoc || !yExecution) return;
+    if (!ydoc || !yExecution || isViewOnly) return;
+
+    // Only swap in the new default if the editor still holds the previous
+    // language's untouched default (or is empty) - never overwrite real
+    // code. Normalize line endings first: Monaco can feed \r\n back into
+    // ytext, which would make an untouched default fail to match itself.
+    const normalize = (s: string) => s.replace(/\r\n/g, "\n");
+    const ytext = ydoc.getText("monaco");
+    const previousLanguage = readExecutionState(yExecution).language;
+    const currentText = normalize(ytext.toString());
+    const isUntouched = currentText.length === 0 || currentText === normalize(defaultCodeFor(previousLanguage));
+
     ydoc.transact(() => yExecution.set("language", next));
+
+    if (isUntouched) {
+      // Via Monaco's model API, not ytext.delete()+insert() directly - the
+      // latter hit a y-monaco edge case that left stale trailing lines in
+      // the visible editor when replacing a longer snippet with a shorter one.
+      editorInstance?.getModel()?.setValue(defaultCodeFor(next));
+    }
   }
 
   async function handleRun() {
     const ydoc = ydocRef.current;
     const yExecution = yExecutionRef.current;
-    if (!ydoc || !yExecution || !identity) return;
+    if (!ydoc || !yExecution || !identity || isViewOnly || !isExecutable(execution.language)) return;
 
     ydoc.transact(() => {
       yExecution.set("status", "running");
@@ -266,6 +372,22 @@ export default function RoomPage() {
     }
   }
 
+  function handleSendChatMessage(text: string) {
+    const ydoc = ydocRef.current;
+    const yChat = yChatRef.current;
+    if (!ydoc || !yChat || !identity) return;
+    const trimmed = text.trim().slice(0, 500);
+    if (!trimmed) return;
+    const message: ChatMessage = {
+      id: crypto.randomUUID(),
+      author: identity.name,
+      color: identity.color,
+      text: trimmed,
+      ts: Date.now(),
+    };
+    ydoc.transact(() => yChat.push([message]));
+  }
+
   async function handleCopyLink() {
     try {
       await navigator.clipboard.writeText(window.location.href);
@@ -277,12 +399,37 @@ export default function RoomPage() {
     }
   }
 
+  async function handleCopyViewLink() {
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set("view", "1");
+      await navigator.clipboard.writeText(url.toString());
+      setCopiedViewLink(true);
+      setTimeout(() => setCopiedViewLink(false), 1500);
+    } catch {
+      // Same as handleCopyLink above - no fallback worth the complexity here.
+    }
+  }
+
   const running = execution.status === "running";
   const activeUsers = identity ? [identity, ...Object.values(remoteUsers)] : Object.values(remoteUsers);
 
   return (
     <div className={styles.container}>
-      {showNamePrompt && (
+      {roomFullReason && (
+        <div className={styles.modalOverlay}>
+          <div className={styles.modalCard}>
+            <h2 className={styles.modalTitle}>Room is full</h2>
+            <p className={styles.modalSubtitle}>{roomFullReason}</p>
+            <div className={styles.modalActions}>
+              <button type="button" className={styles.modalPrimaryButton} onClick={() => signIn("github")}>
+                Sign in with GitHub
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {showNamePrompt && !roomFullReason && (
         <div className={styles.modalOverlay}>
           <form
             className={styles.modalCard}
@@ -346,9 +493,24 @@ export default function RoomPage() {
       <header className={styles.header}>
         <div className={styles.headerLeft}>
           <span className={styles.title}>Pair Pad - Code</span>
+          {isViewOnly && <span className={styles.viewBadge}>Viewing (read-only)</span>}
           <button className={styles.copyButton} onClick={handleCopyLink}>
             {copied ? "Copied!" : `Room: ${roomId}`}
           </button>
+          {!isViewOnly && signedIn && (
+            <button className={styles.copyButton} onClick={handleCopyViewLink}>
+              {copiedViewLink ? "Copied!" : "Copy view-only link"}
+            </button>
+          )}
+          {!isViewOnly && !signedIn && sessionStatus !== "loading" && (
+            <button
+              className={styles.copyButton}
+              onClick={() => signIn("github")}
+              title="View-only spectator links are a Pro feature - sign in with GitHub to create one"
+            >
+              Copy view-only link 🔒
+            </button>
+          )}
           <span
             className={styles.connectionDot}
             data-status={connectionStatus}
@@ -384,16 +546,38 @@ export default function RoomPage() {
           <select
             className={styles.select}
             value={execution.language}
+            disabled={isViewOnly}
             onChange={(e) => handleLanguageChange(e.target.value as Language)}
           >
-            <option value="javascript">JavaScript</option>
-            <option value="python">Python</option>
+            {DISPLAY_LANGUAGES.map((lang) => (
+              <option key={lang.id} value={lang.id}>
+                {lang.label}
+              </option>
+            ))}
           </select>
-          <button className={styles.runButton} onClick={handleRun} disabled={running}>
+          <button
+            className={styles.runButton}
+            onClick={handleRun}
+            disabled={running || isViewOnly || !isExecutable(execution.language)}
+            title={
+              isViewOnly
+                ? "Read-only link - can't run code"
+                : !isExecutable(execution.language)
+                  ? `Execution isn't supported for ${execution.language} yet`
+                  : undefined
+            }
+          >
             {running ? "Running…" : "Run"}
           </button>
-          {/* 
-          SIGN IN WITH GITHUB
+          <button className={styles.chatToggle} onClick={toggleChatPanel}>
+            Chat
+            {unreadChatCount > 0 && <span className={styles.unreadBadge}>{unreadChatCount}</span>}
+          </button>
+          {sessionStatus === "authenticated" && session?.user && (
+            <a className={styles.myRoomsLink} href="/rooms">
+              My rooms
+            </a>
+          )}
           {sessionStatus === "authenticated" && session?.user ? (
             <button
               className={styles.authButton}
@@ -412,23 +596,28 @@ export default function RoomPage() {
                 Sign in with GitHub
               </button>
             )
-          )} */}
+          )}
         </div>
       </header>
 
       <div className={styles.body}>
         <div className={styles.editorWrap}>
-          <Editor
-            height="100%"
-            language={execution.language}
-            theme="vs-dark"
-            onMount={handleEditorMount}
-            options={{
-              minimap: { enabled: false },
-              fontSize: 14,
-              automaticLayout: true,
-            }}
-          />
+          {monacoReady ? (
+            <Editor
+              height="100%"
+              language={execution.language}
+              theme="vs-dark"
+              onMount={handleEditorMount}
+              options={{
+                minimap: { enabled: false },
+                fontSize: 14,
+                automaticLayout: true,
+                readOnly: isViewOnly,
+              }}
+            />
+          ) : (
+            <div className={styles.editorLoading}>Loading editor…</div>
+          )}
         </div>
 
         <div className={styles.outputWrap}>
@@ -467,6 +656,15 @@ export default function RoomPage() {
           </pre>
         </div>
       </div>
+
+      <SidePanel
+        open={panelOpen}
+        onClose={closeChatPanel}
+        roomId={roomId}
+        identity={identity}
+        messages={chatMessages}
+        onSendMessage={handleSendChatMessage}
+      />
     </div>
   );
 }

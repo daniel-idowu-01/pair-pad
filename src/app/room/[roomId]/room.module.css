@@ -2,6 +2,7 @@
   display: flex;
   flex-direction: column;
   height: 100vh;
+  height: 100dvh;
 }
 
 .header {
@@ -39,6 +40,18 @@
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 220px;
+}
+
+.viewBadge {
+  background: #7c3aed22;
+  color: #7c3aed;
+  border: 1px solid #7c3aed55;
+  border-radius: 6px;
+  padding: 0.2rem 0.5rem;
+  font-size: 0.7rem;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .connectionDot {
@@ -109,6 +122,40 @@
   font-size: 0.875rem;
   font-weight: 500;
   cursor: pointer;
+}
+
+.chatToggle {
+  position: relative;
+  background: var(--surface);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.4rem 0.8rem;
+  font-size: 0.875rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.unreadBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  margin-left: 0.4rem;
+  border-radius: 999px;
+  background: #ef4444;
+  color: white;
+  font-size: 0.65rem;
+  font-weight: 700;
+}
+
+.myRoomsLink {
+  color: var(--muted);
+  font-size: 0.8rem;
+  text-decoration: underline;
+  white-space: nowrap;
 }
 
 .authButton {
@@ -221,6 +268,16 @@
   min-height: 0;
 }
 
+.editorLoading {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  font-size: 0.9rem;
+  background: #1e1e1e; /* matches Monaco's vs-dark background, avoids a flash */
+}
+
 .outputWrap {
   flex: 1;
   min-height: 140px;
@@ -266,4 +323,248 @@
 
 .placeholder {
   color: var(--muted);
+}
+
+.sidePanel {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 340px;
+  max-width: 100vw;
+  display: flex;
+  flex-direction: column;
+  background: var(--background);
+  border-left: 1px solid var(--border);
+  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.15);
+  transform: translateX(100%);
+  transition: transform 0.2s ease;
+  z-index: 80;
+}
+
+.sidePanelOpen {
+  transform: translateX(0);
+}
+
+.panelHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.5rem 0.5rem 0.5rem 1rem;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.panelTabs {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.panelTab,
+.panelTabActive {
+  background: none;
+  border: none;
+  border-radius: 6px;
+  padding: 0.4rem 0.75rem;
+  font-size: 0.85rem;
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.panelTabActive {
+  background: var(--surface);
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.panelCloseButton {
+  background: none;
+  border: none;
+  color: var(--muted);
+  font-size: 1.25rem;
+  line-height: 1;
+  padding: 0.25rem 0.5rem;
+  cursor: pointer;
+}
+
+.panelBody {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* Without this, .panelBody's own `display: flex` beats the browser's
+   default `[hidden] { display: none }` (author styles win over UA), so the
+   hidden tab would stay visible and stack on top of the active one. */
+.panelBody[hidden] {
+  display: none;
+}
+
+.chatMessages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0.75rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.chatMessage {
+  font-size: 0.85rem;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.chatAuthor {
+  font-weight: 700;
+  margin-right: 0.4rem;
+}
+
+.chatForm {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border-top: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.chatInput {
+  flex: 1;
+  min-width: 0;
+  background: var(--surface);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.5rem 0.65rem;
+  font-size: 0.85rem;
+}
+
+.chatSendButton {
+  background: #2563eb;
+  color: white;
+  border: none;
+  border-radius: 8px;
+  padding: 0.5rem 0.9rem;
+  font-size: 0.85rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.chatSendButton:disabled {
+  background: #6b7280;
+  cursor: not-allowed;
+}
+
+.videoJoinWrap {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  padding: 1.5rem;
+  text-align: center;
+}
+
+.videoGrid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  overflow-y: auto;
+}
+
+.videoTile {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #000;
+}
+
+.videoTileMedia {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.videoTileLabel {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  background: rgba(0, 0, 0, 0.55);
+  color: white;
+  font-size: 0.7rem;
+  padding: 0.15rem 0.45rem;
+  border-radius: 4px;
+  max-width: calc(100% - 12px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.videoControls {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border-top: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.leaveCallButton {
+  margin-left: auto;
+  background: none;
+  color: #ef4444;
+  border: 1px solid #ef444455;
+  border-radius: 6px;
+  padding: 0.35rem 0.7rem;
+  font-size: 0.75rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .sidePanel {
+    width: 100%;
+  }
+
+  .header {
+    flex-wrap: wrap;
+    row-gap: 0.5rem;
+    padding: 0.6rem 0.85rem;
+  }
+
+  .headerLeft {
+    flex-wrap: wrap;
+    row-gap: 0.4rem;
+  }
+
+  /* The room-id chip and the "who's here" list already identify the room -
+     the title is redundant on a screen this narrow, so it's the first thing
+     to drop rather than letting everything else get cramped. */
+  .title {
+    display: none;
+  }
+
+  .copyButton {
+    max-width: 150px;
+  }
+
+  .controls {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .select {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .outputWrap {
+    min-height: 110px;
+  }
 }

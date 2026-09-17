@@ -13,6 +13,10 @@
  * memory only while at least one client is connected; state is flushed to
  * Mongo (debounced while active, and unconditionally on the last disconnect)
  * and reloaded from Mongo the next time anyone joins that room.
+ *
+ * This process also relays WebRTC signaling for video calls, on a separate
+ * connection type distinguished by URL prefix (`/webrtc/<id>`) - see
+ * handleSignalingConnection.
  */
 
 import http from "node:http";
@@ -31,13 +35,29 @@ const MESSAGE_AWARENESS = 1;
 const PING_INTERVAL_MS = 30_000;
 const SAVE_DEBOUNCE_MS = 3_000;
 
-let documents = null; // Mongo collection, or null if persistence is unavailable
+// Free-tier cap on simultaneous collaborators per room. 4400-4499 is
+// y-websocket's convention for "don't bother reconnecting" (see
+// WebsocketProvider's defaultShouldReconnect), so the client stops retrying
+// instead of hammering the same rejection.
+const FREE_ROOM_CAP = 5;
+const ROOM_FULL_CLOSE_CODE = 4403;
 
-// Retried, not a single attempt: on a server reboot, Docker's own restart
-// policy brings the Mongo container back up independently of (and not
-// necessarily before) this process starting, so the first connection
-// attempt can legitimately lose that race. ~60s of retrying covers a normal
-// boot; after that, fall back to no-persistence rather than block forever.
+// WebRTC signaling relay, kept separate from the Yjs connection below since
+// WebsocketProvider owns that socket's onmessage. Plain JSON, no Yjs/Mongo,
+// no cap check (a client only opens this after already being accepted into
+// the Yjs room, so FREE_ROOM_CAP there is the real enforcement point).
+const WEBRTC_PATH_PREFIX = "/webrtc/";
+/** @type {Map<string, Map<string, { conn: import("ws").WebSocket, identity: unknown }>>} roomId -> peerId -> peer */
+const signalingRooms = new Map();
+
+let documents = null; // Mongo collection, or null if persistence is unavailable
+// "rooms" is the Next.js app's collection (src/lib/mongo.ts) - a row here
+// means a signed-in user has visited this room, which lifts the free-tier
+// cap above. Read-only from here.
+let roomsCollection = null;
+
+// Retried: Docker's restart policy can bring Mongo back up after this
+// process starts, so the first attempt can legitimately lose that race.
 async function connectToMongo() {
   const RETRY_DELAY_MS = 5_000;
   const MAX_ATTEMPTS = 12;
@@ -47,6 +67,7 @@ async function connectToMongo() {
       const client = new MongoClient(MONGODB_URI, { serverSelectionTimeoutMS: 5_000 });
       await client.connect();
       documents = client.db().collection("documents");
+      roomsCollection = client.db().collection("rooms");
       console.log(`Connected to MongoDB (${MONGODB_URI})`);
       return;
     } catch (err) {
@@ -74,6 +95,20 @@ async function loadDocState(name) {
   } catch (err) {
     console.error(`Failed to load persisted state for room "${name}":`, err.message);
     return null;
+  }
+}
+
+// Only called once a room is already at FREE_ROOM_CAP, so normal-sized
+// rooms never pay for this query. Fails open on error - a Mongo hiccup
+// shouldn't block someone from joining.
+async function isRoomUnlocked(name) {
+  if (!roomsCollection) return true;
+  try {
+    const owner = await roomsCollection.findOne({ roomId: name });
+    return owner != null;
+  } catch (err) {
+    console.error(`Failed to check unlock status for room "${name}":`, err.message);
+    return true;
   }
 }
 
@@ -188,6 +223,90 @@ function roomNameFromUrl(url) {
   return decodeURIComponent(name) || "default";
 }
 
+function isWebrtcPath(url) {
+  const pathname = (url ?? "/").split("?")[0];
+  return pathname.startsWith(WEBRTC_PATH_PREFIX);
+}
+
+function webrtcRoomIdFromUrl(url) {
+  const pathname = (url ?? "/").split("?")[0];
+  const name = pathname.slice(WEBRTC_PATH_PREFIX.length);
+  return decodeURIComponent(name) || "default";
+}
+
+function sendJSON(conn, msg) {
+  if (conn.readyState !== conn.OPEN) return;
+  try {
+    conn.send(JSON.stringify(msg));
+  } catch {
+    conn.close();
+  }
+}
+
+// "join" registers the peer and replies with the current roster; "signal"
+// (SDP/ICE) is forwarded only to its named target, never broadcast.
+function handleSignalingConnection(conn, roomId) {
+  let peerId = null;
+
+  conn.on("message", (data) => {
+    let msg;
+    try {
+      msg = JSON.parse(data.toString());
+    } catch {
+      return;
+    }
+
+    if (msg.type === "join" && typeof msg.peerId === "string" && msg.peerId) {
+      peerId = msg.peerId;
+      let peers = signalingRooms.get(roomId);
+      if (!peers) {
+        peers = new Map();
+        signalingRooms.set(roomId, peers);
+      }
+      const roster = Array.from(peers.entries()).map(([id, p]) => ({ peerId: id, identity: p.identity }));
+      peers.set(peerId, { conn, identity: msg.identity });
+      sendJSON(conn, { type: "peers", peers: roster });
+      for (const [id, p] of peers) {
+        if (id !== peerId) sendJSON(p.conn, { type: "peer-joined", peerId, identity: msg.identity });
+      }
+      return;
+    }
+
+    if (msg.type === "signal" && peerId && typeof msg.to === "string") {
+      const peers = signalingRooms.get(roomId);
+      const target = peers?.get(msg.to);
+      if (target) sendJSON(target.conn, { type: "signal", from: peerId, data: msg.data });
+    }
+  });
+
+  let isAlive = true;
+  conn.on("pong", () => {
+    isAlive = true;
+  });
+  const pingInterval = setInterval(() => {
+    if (!isAlive) {
+      conn.terminate();
+      return;
+    }
+    isAlive = false;
+    try {
+      conn.ping();
+    } catch {
+      /* connection already closing */
+    }
+  }, PING_INTERVAL_MS);
+
+  conn.on("close", () => {
+    clearInterval(pingInterval);
+    if (!peerId) return;
+    const peers = signalingRooms.get(roomId);
+    if (!peers) return;
+    peers.delete(peerId);
+    for (const [, p] of peers) sendJSON(p.conn, { type: "peer-left", peerId });
+    if (peers.size === 0) signalingRooms.delete(roomId);
+  });
+}
+
 const server = http.createServer((req, res) => {
   res.writeHead(200, { "Content-Type": "text/plain" });
   res.end("pair-pad collab server\n");
@@ -196,9 +315,23 @@ const server = http.createServer((req, res) => {
 const wss = new WebSocketServer({ server });
 
 wss.on("connection", async (conn, req) => {
+  if (isWebrtcPath(req.url)) {
+    handleSignalingConnection(conn, webrtcRoomIdFromUrl(req.url));
+    return;
+  }
+
   conn.binaryType = "arraybuffer";
   const roomName = roomNameFromUrl(req.url);
   const room = await getOrCreateRoom(roomName);
+
+  if (room.conns.size >= FREE_ROOM_CAP && !(await isRoomUnlocked(roomName))) {
+    conn.close(
+      ROOM_FULL_CLOSE_CODE,
+      `This room is at the free-tier limit of ${FREE_ROOM_CAP} people. Sign in to remove the cap.`
+    );
+    return;
+  }
+
   room.conns.set(conn, new Set());
 
   {

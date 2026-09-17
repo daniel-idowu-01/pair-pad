@@ -25,6 +25,11 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable}`}>
       <body>
+        {/* Without JS, Reveal.tsx's "visible" class never gets added, which
+            would hide that content permanently. */}
+        <noscript>
+          <style>{`.reveal { opacity: 1 !important; transform: none !important; }`}</style>
+        </noscript>
         <SessionProvider session={session}>{children}</SessionProvider>
       </body>
     </html>

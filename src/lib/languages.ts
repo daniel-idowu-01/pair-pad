@@ -1,0 +1,67 @@
+/**
+ * Split out from sandbox.ts because that module imports Node built-ins at
+ * module scope - fine server-side, but importing it from a client
+ * component crashes Turbopack. This file has no such imports.
+ */
+export const SUPPORTED_LANGUAGES = ["javascript", "python"] as const;
+export type SupportedLanguage = (typeof SUPPORTED_LANGUAGES)[number];
+
+// Broader than SUPPORTED_LANGUAGES on purpose - drives syntax highlighting
+// only. Execution stays restricted to SUPPORTED_LANGUAGES, enforced
+// server-side (src/app/api/execute/route.ts).
+export const DISPLAY_LANGUAGES = [
+  { id: "javascript", label: "JavaScript" },
+  { id: "typescript", label: "TypeScript" },
+  { id: "python", label: "Python" },
+  { id: "java", label: "Java" },
+  { id: "csharp", label: "C#" },
+  { id: "cpp", label: "C++" },
+  { id: "c", label: "C" },
+  { id: "go", label: "Go" },
+  { id: "rust", label: "Rust" },
+  { id: "ruby", label: "Ruby" },
+  { id: "php", label: "PHP" },
+  { id: "swift", label: "Swift" },
+  { id: "kotlin", label: "Kotlin" },
+  { id: "sql", label: "SQL" },
+  { id: "shell", label: "Shell" },
+  { id: "html", label: "HTML" },
+  { id: "css", label: "CSS" },
+  { id: "json", label: "JSON" },
+  { id: "yaml", label: "YAML" },
+  { id: "markdown", label: "Markdown" },
+] as const;
+export type DisplayLanguage = (typeof DISPLAY_LANGUAGES)[number]["id"];
+
+export function isExecutable(language: string): language is SupportedLanguage {
+  return (SUPPORTED_LANGUAGES as readonly string[]).includes(language);
+}
+
+// Seeded into a new room, and swapped in on language change only if the
+// editor still holds the previous default (see handleLanguageChange).
+const DEFAULT_CODE: Record<DisplayLanguage, string> = {
+  javascript: `console.log("Hello from JavaScript!");`,
+  typescript: `const message: string = "Hello from TypeScript!";\nconsole.log(message);`,
+  python: `print("Hello from Python!")`,
+  java: `public class Main {\n    public static void main(String[] args) {\n        System.out.println("Hello from Java!");\n    }\n}`,
+  csharp: `using System;\n\nclass Program {\n    static void Main() {\n        Console.WriteLine("Hello from C#!");\n    }\n}`,
+  cpp: `#include <iostream>\n\nint main() {\n    std::cout << "Hello from C++!" << std::endl;\n    return 0;\n}`,
+  c: `#include <stdio.h>\n\nint main() {\n    printf("Hello from C!\\n");\n    return 0;\n}`,
+  go: `package main\n\nimport "fmt"\n\nfunc main() {\n    fmt.Println("Hello from Go!")\n}`,
+  rust: `fn main() {\n    println!("Hello from Rust!");\n}`,
+  ruby: `puts "Hello from Ruby!"`,
+  php: `<?php\n\necho "Hello from PHP!";`,
+  swift: `print("Hello from Swift!")`,
+  kotlin: `fun main() {\n    println("Hello from Kotlin!")\n}`,
+  sql: `SELECT 'Hello from SQL!' AS greeting;`,
+  shell: `echo "Hello from Shell!"`,
+  html: `<!DOCTYPE html>\n<html>\n  <body>\n    <h1>Hello from HTML!</h1>\n  </body>\n</html>`,
+  css: `/* Hello from CSS! */\nbody {\n  background-color: #222;\n  color: #fff;\n}`,
+  json: `{\n  "message": "Hello from JSON!"\n}`,
+  yaml: `message: Hello from YAML!`,
+  markdown: `# Hello from Markdown!`,
+};
+
+export function defaultCodeFor(language: DisplayLanguage): string {
+  return DEFAULT_CODE[language];
+}
