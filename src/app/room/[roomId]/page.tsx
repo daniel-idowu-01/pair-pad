@@ -122,9 +122,10 @@ export default function RoomPage() {
     };
   }, []);
   const { data: session, status: sessionStatus } = useSession();
-  // Spectator links are Pro: generating one needs sign-in, but opening one
-  // doesn't - the restriction belongs to the host's link, not the viewer.
-  const signedIn = sessionStatus === "authenticated" && !!session?.user;
+  // Spectator links are Pro: generating one needs an active subscription,
+  // but opening one doesn't - the restriction belongs to the host's link,
+  // not the viewer.
+  const isPro = session?.user?.plan === "pro";
   const searchParams = useSearchParams();
   // For demo recordings (docs/demo-recording/): forces a display name
   // instead of prompting. Safe to read synchronously, unlike localStorage.
@@ -399,6 +400,20 @@ export default function RoomPage() {
     }
   }
 
+  async function handleUpgrade() {
+    if (!session?.user) {
+      signIn("github");
+      return;
+    }
+    try {
+      const res = await fetch("/api/paystack/checkout", { method: "POST" });
+      const data = await res.json();
+      if (res.ok && data.url) window.location.href = data.url;
+    } catch {
+      // Nothing to fall back to - the button just won't navigate.
+    }
+  }
+
   async function handleCopyViewLink() {
     try {
       const url = new URL(window.location.href);
@@ -422,8 +437,8 @@ export default function RoomPage() {
             <h2 className={styles.modalTitle}>Room is full</h2>
             <p className={styles.modalSubtitle}>{roomFullReason}</p>
             <div className={styles.modalActions}>
-              <button type="button" className={styles.modalPrimaryButton} onClick={() => signIn("github")}>
-                Sign in with GitHub
+              <button type="button" className={styles.modalPrimaryButton} onClick={handleUpgrade}>
+                {session?.user ? "Upgrade to Pro" : "Sign in with GitHub"}
               </button>
             </div>
           </div>
@@ -497,16 +512,16 @@ export default function RoomPage() {
           <button className={styles.copyButton} onClick={handleCopyLink}>
             {copied ? "Copied!" : `Room: ${roomId}`}
           </button>
-          {!isViewOnly && signedIn && (
+          {!isViewOnly && isPro && (
             <button className={styles.copyButton} onClick={handleCopyViewLink}>
               {copiedViewLink ? "Copied!" : "Copy view-only link"}
             </button>
           )}
-          {!isViewOnly && !signedIn && sessionStatus !== "loading" && (
+          {!isViewOnly && !isPro && sessionStatus !== "loading" && (
             <button
               className={styles.copyButton}
-              onClick={() => signIn("github")}
-              title="View-only spectator links are a Pro feature - sign in with GitHub to create one"
+              onClick={handleUpgrade}
+              title="View-only spectator links are a Pro feature - upgrade to create one"
             >
               Copy view-only link 🔒
             </button>

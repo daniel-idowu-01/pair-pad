@@ -17,7 +17,16 @@ export async function recordRoomVisit(roomId: string) {
     await rooms.updateOne(
       { _id: `${userId}:${roomId}` },
       {
-        $set: { ownerId: userId, ownerName: session.user?.name ?? null, roomId, lastVisitedAt: now },
+        $set: {
+          ownerId: userId,
+          ownerName: session.user?.name ?? null,
+          roomId,
+          lastVisitedAt: now,
+          // Denormalized so server/collab-server.mjs's isRoomUnlocked() can
+          // check Pro status with the single findOne it already does,
+          // without that process needing to read the "users" collection.
+          visitorIsPro: session.user?.plan === "pro",
+        },
         $setOnInsert: { firstVisitedAt: now },
       },
       { upsert: true }
