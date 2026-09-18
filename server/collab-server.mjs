@@ -51,9 +51,9 @@ const WEBRTC_PATH_PREFIX = "/webrtc/";
 const signalingRooms = new Map();
 
 let documents = null; // Mongo collection, or null if persistence is unavailable
-// "rooms" is the Next.js app's collection (src/lib/mongo.ts) - a row here
-// means a signed-in user has visited this room, which lifts the free-tier
-// cap above. Read-only from here.
+// "rooms" is the Next.js app's collection (src/lib/mongo.ts) - a row with
+// visitorIsPro: true means a Pro user has visited this room, which lifts the
+// free-tier cap above. Read-only from here.
 let roomsCollection = null;
 
 // Retried: Docker's restart policy can bring Mongo back up after this
@@ -104,8 +104,8 @@ async function loadDocState(name) {
 async function isRoomUnlocked(name) {
   if (!roomsCollection) return true;
   try {
-    const owner = await roomsCollection.findOne({ roomId: name });
-    return owner != null;
+    const proVisitor = await roomsCollection.findOne({ roomId: name, visitorIsPro: true });
+    return proVisitor != null;
   } catch (err) {
     console.error(`Failed to check unlock status for room "${name}":`, err.message);
     return true;
@@ -327,7 +327,7 @@ wss.on("connection", async (conn, req) => {
   if (room.conns.size >= FREE_ROOM_CAP && !(await isRoomUnlocked(roomName))) {
     conn.close(
       ROOM_FULL_CLOSE_CODE,
-      `This room is at the free-tier limit of ${FREE_ROOM_CAP} people. Sign in to remove the cap.`
+      `This room is at the free-tier limit of ${FREE_ROOM_CAP} people. Upgrade to Pro to remove the cap.`
     );
     return;
   }

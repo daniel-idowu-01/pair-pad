@@ -68,7 +68,7 @@ const PLANS = [
   {
     id: "free",
     name: "Free",
-    price: "$0",
+    price: "₦0",
     period: null,
     tagline: "Everything you need to pair right now.",
     features: [
@@ -84,7 +84,7 @@ const PLANS = [
   {
     id: "pro",
     name: "Pro",
-    price: "$9",
+    price: "₦15,000",
     period: "/mo",
     tagline: "For bigger rooms and the ones you want back.",
     features: [
@@ -93,8 +93,8 @@ const PLANS = [
       "View-only spectator links",
       `Unlimited saved rooms - "My rooms" history never expires`,
     ],
-    cta: "sign in to get ready",
-    note: "Billing isn't live yet - signing in now gets your account ready for it.",
+    cta: "upgrade to pro",
+    note: null as string | null,
   },
 ] as const;
 
@@ -103,6 +103,8 @@ export default function Home() {
   const [joinId, setJoinId] = useState("");
   const { data: session, status: sessionStatus } = useSession();
   const signedIn = sessionStatus === "authenticated" && !!session?.user;
+  const isPro = session?.user?.plan === "pro";
+  const [checkingOut, setCheckingOut] = useState(false);
 
   function handleNewRoom() {
     router.push(`/room/${nanoid(8)}`);
@@ -112,6 +114,25 @@ export default function Home() {
     e.preventDefault();
     const id = joinId.trim();
     if (id) router.push(`/room/${encodeURIComponent(id)}`);
+  }
+
+  async function handleUpgrade() {
+    if (!session?.user) {
+      signIn("github");
+      return;
+    }
+    setCheckingOut(true);
+    try {
+      const res = await fetch("/api/paystack/checkout", { method: "POST" });
+      const data = await res.json();
+      if (res.ok && data.url) {
+        window.location.href = data.url;
+      } else {
+        setCheckingOut(false);
+      }
+    } catch {
+      setCheckingOut(false);
+    }
   }
 
   return (
@@ -337,7 +358,7 @@ export default function Home() {
 
       <Reveal as="section" className={styles.pricingSection}>
         <div className={styles.pricingHeader}>
-          <h2 className={styles.sectionTitle}>Free to pair. $9/mo to remember.</h2>
+          <h2 className={styles.sectionTitle}>Free to pair. ₦15,000/mo to remember.</h2>
           <p className={styles.pricingSubtitle}>
             Every room is free to create and join, no matter what. Pro just keeps your history
             around after the room empties out.
@@ -363,9 +384,16 @@ export default function Home() {
               <button
                 type="button"
                 className={plan.id === "pro" ? styles.priceButtonSecondary : styles.priceButtonPrimary}
-                onClick={plan.id === "pro" ? () => signIn("github") : handleNewRoom}
+                onClick={plan.id === "pro" ? handleUpgrade : handleNewRoom}
+                disabled={plan.id === "pro" && (isPro || checkingOut)}
               >
-                {plan.cta}
+                {plan.id === "pro"
+                  ? isPro
+                    ? "you're on pro"
+                    : checkingOut
+                      ? "redirecting…"
+                      : plan.cta
+                  : plan.cta}
               </button>
               {plan.note && <p className={styles.priceNote}>{plan.note}</p>}
             </div>

@@ -30,6 +30,11 @@ export type RoomHistoryDoc = {
   roomId: string;
   firstVisitedAt: Date;
   lastVisitedAt: Date;
+  // Whether this visitor was on Pro at last visit - lets
+  // server/collab-server.mjs's isRoomUnlocked() check plan status without
+  // that process reading the "users" collection itself. Optional since rows
+  // written before this field existed won't have it.
+  visitorIsPro?: boolean;
 };
 
 export async function getRoomsCollection(): Promise<Collection<RoomHistoryDoc>> {
@@ -42,4 +47,20 @@ export async function getRoomsCollection(): Promise<Collection<RoomHistoryDoc>> 
 export async function getDocumentsCollection(): Promise<Collection<{ _id: string }>> {
   const client = await getClientPromise();
   return client.db().collection<{ _id: string }>("documents");
+}
+
+export type UserBillingDoc = {
+  _id: string; // session.user.id (GitHub token.sub)
+  email: string | null;
+  paystackCustomerCode: string | null;
+  subscriptionCode: string | null;
+  plan: "free" | "pro";
+  status: "active" | "cancelled" | "past_due" | null;
+  currentPeriodEnd: Date | null;
+  updatedAt: Date;
+};
+
+export async function getUsersCollection(): Promise<Collection<UserBillingDoc>> {
+  const client = await getClientPromise();
+  return client.db().collection<UserBillingDoc>("users");
 }
