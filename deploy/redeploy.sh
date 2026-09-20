@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
 #
-# Full production redeploy for pair-pad. Run on the VPS as the user that owns
-# the PM2 daemon (PM2 daemons are per-user - running this under sudo/root
-# would manage a different, empty PM2 instance), from inside the app's
-# working copy. Safe to re-run: every step is idempotent.
+# Full production redeploy for pair-pad. Run as root (or via sudo) — the app
+# runs under systemd as the 'pairpad' service user, and this script needs
+# root to restart those services and reload Caddy. git/npm run as 'pairpad'
+# via sudo -u, matching how the app itself runs.
 #
-# docker/systemctl/caddy calls use sudo internally since those need root;
-# git/npm/pm2 run as whoever invoked the script.
+# Safe to re-run: every step is idempotent.
 #
-# Usage: ./deploy/redeploy.sh [--skip-build] [--skip-caddy]
+# Usage: sudo ./deploy/redeploy.sh [--skip-build] [--skip-caddy]
 
 set -euo pipefail
 
@@ -37,15 +36,15 @@ trap 'echo "ERROR: redeploy failed (see above)." >&2' ERR
 # --- 1. Pull latest code ---------------------------------------------------
 step "Pulling latest code"
 [ -d .git ] || fail "$APP_DIR is not a git checkout"
-[ -z "$(git status --porcelain --untracked-files=no)" ] || fail "working tree has uncommitted changes - resolve or stash before redeploying"
-BRANCH="$(git branch --show-current)"
+sudo -u pairpad git -C "$APP_DIR" status --porcelain --untracked-files=no | grep -q . && fail "working tree has uncommitted changes - resolve or stash before redeploying"
+BRANCH="$(sudo -u pairpad git -C "$APP_DIR" branch --show-current)"
 [ -n "$BRANCH" ] || fail "not on a branch (detached HEAD) - checkout the deploy branch first"
-git fetch origin
-git merge --ff-only "origin/$BRANCH" || fail "local $BRANCH has diverged from origin/$BRANCH - resolve manually"
+sudo -u pairpad git -C "$APP_DIR" fetch origin
+sudo -u pairpad git -C "$APP_DIR" merge --ff-only "origin/$BRANCH" || fail "local $BRANCH has diverged from origin/$BRANCH - resolve manually"
 
 # --- 2. Install dependencies -----------------------------------------------
 step "Installing dependencies (npm ci)"
-npm ci
+sudo -u pairpad npm ci --prefix "$APP_DIR"
 
 # --- 3/4. Build (NEXT_PUBLIC_* vars are baked in at build time, so a stale
 # build silently keeps old values - never just restart after an .env change).
@@ -72,7 +71,7 @@ fi
 
 if $NEEDS_BUILD; then
   step "Building (npm run build)"
-  npm run build
+  sudo -u pairpad npm run build --prefix "$APP_DIR"
 else
   step "Skipping build (--skip-build)"
 fi
@@ -91,11 +90,13 @@ else
   echo "         0700 makes /code invisible to the container's root user)." >&2
 fi
 
-# --- 6. Restart both PM2 processes -----------------------------------------
-step "Restarting PM2 processes"
-command -v pm2 >/dev/null || fail "pm2 not found on PATH"
-pm2 startOrReload "$APP_DIR/ecosystem.config.js"
-pm2 save
+# --- 6. Restart both systemd services ---------------------------------------
+step "Restarting pair-pad-web and pair-pad-collab"
+systemctl restart pair-pad-web pair-pad-collab
+sleep 2
+systemctl is-active --quiet pair-pad-web || fail "pair-pad-web failed to start - check: journalctl -u pair-pad-web -n 50"
+systemctl is-active --quiet pair-pad-collab || fail "pair-pad-collab failed to start - check: journalctl -u pair-pad-collab -n 50"
+echo "OK: both services active"
 
 # --- 7. Sync and reload Caddy -----------------------------------------------
 if $SKIP_CADDY; then
@@ -103,27 +104,19 @@ if $SKIP_CADDY; then
 else
   step "Syncing and reloading Caddy"
   CADDY_LIVE=/etc/caddy/Caddyfile
-  sudo cp "$APP_DIR/deploy/Caddyfile" "$CADDY_LIVE"
-  sudo caddy validate --config "$CADDY_LIVE" || fail "Caddy config failed validation - not reloading"
-  sudo systemctl reload caddy || fail "systemctl reload caddy failed"
+  cp "$APP_DIR/deploy/Caddyfile" "$CADDY_LIVE"
+  caddy validate --config "$CADDY_LIVE" || fail "Caddy config failed validation - not reloading"
+  systemctl reload caddy || fail "systemctl reload caddy failed"
 fi
 
 # --- 8. Ensure the Mongo container is running (never recreate/remove it) ---
 step "Checking pair-pad-mongo container"
-docker_running() {
-  if docker inspect -f '{{.State.Running}}' pair-pad-mongo 2>/dev/null; then
-    return 0
-  elif sudo docker inspect -f '{{.State.Running}}' pair-pad-mongo 2>/dev/null; then
-    return 0
-  fi
-  return 1
-}
-RUNNING="$(docker_running)" || fail "pair-pad-mongo container not found - it must already exist (this script never creates/removes it)"
+RUNNING="$(docker inspect -f '{{.State.Running}}' pair-pad-mongo 2>/dev/null)" || fail "pair-pad-mongo container not found - it must already exist (this script never creates/removes it)"
 if [ "$RUNNING" = "true" ]; then
   echo "OK: pair-pad-mongo already running"
 else
   echo "pair-pad-mongo is stopped - starting it"
-  docker start pair-pad-mongo >/dev/null 2>&1 || sudo docker start pair-pad-mongo >/dev/null || fail "failed to start pair-pad-mongo"
+  docker start pair-pad-mongo >/dev/null || fail "failed to start pair-pad-mongo"
   echo "OK: pair-pad-mongo started"
 fi
 
