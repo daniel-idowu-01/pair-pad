@@ -36,6 +36,9 @@ const IMAGES: Record<SupportedLanguage, string> = {
   // `npx tsx` isn't an option).
   typescript: "node:22-alpine",
   java: "eclipse-temurin:21-jdk-alpine",
+  // The SDK image, not the runtime one: it carries the Roslyn compiler and
+  // reference assemblies that the run script below compiles against.
+  csharp: "mcr.microsoft.com/dotnet/sdk:10.0-alpine",
 };
 
 const FILE_NAMES: Record<SupportedLanguage, string> = {
@@ -45,6 +48,33 @@ const FILE_NAMES: Record<SupportedLanguage, string> = {
   // Any name works: single-file source launch doesn't tie the file to the
   // public class, so users can name their class whatever they like.
   java: "Main.java",
+  csharp: "Main.cs",
+};
+
+// `dotnet run Main.cs` isn't usable here: it restores from NuGet (no network
+// in the sandbox - it retried for ~2 minutes before failing) and wants a
+// writable home directory. Calling the SDK's Roslyn compiler directly skips
+// both, and the whole thing then only writes small files to /tmp. Shipped as a
+// file next to the user's code, not `sh -c`, so no quoting through docker.
+// Constant text - user code only ever reaches it as Main.cs.
+const CSHARP_RUN_SCRIPT = `set -e
+export DOTNET_EnableDiagnostics=0 DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1
+CSC=$(echo /usr/share/dotnet/sdk/*/Roslyn/bincore/csc.dll)
+REF=$(echo /usr/share/dotnet/packs/Microsoft.NETCore.App.Ref/*/ref/net10.0)
+R=""
+for f in "$REF"/*.dll; do R="$R -r:$f"; done
+# What ImplicitUsings gives a normal .NET project, so snippets without
+# "using System;" still compile.
+printf 'global using System;\\nglobal using System.Collections.Generic;\\nglobal using System.IO;\\nglobal using System.Linq;\\nglobal using System.Net.Http;\\nglobal using System.Threading;\\nglobal using System.Threading.Tasks;\\n' > /tmp/globals.cs
+printf '{"runtimeOptions":{"tfm":"net10.0","framework":{"name":"Microsoft.NETCore.App","version":"10.0.0"}}}' > /tmp/main.runtimeconfig.json
+# csc reports diagnostics on stdout; send them to stderr where errors belong.
+dotnet "$CSC" -nologo -target:exe -out:/tmp/main.dll -langversion:latest $R /tmp/globals.cs Main.cs 1>&2
+exec dotnet /tmp/main.dll
+`;
+
+// Extra files written next to the user's code, per language.
+const EXTRA_FILES: Partial<Record<SupportedLanguage, Record<string, string>>> = {
+  csharp: { "run.sh": CSHARP_RUN_SCRIPT },
 };
 
 const RUN_COMMAND: Record<SupportedLanguage, string[]> = {
@@ -59,6 +89,7 @@ const RUN_COMMAND: Record<SupportedLanguage, string[]> = {
   // files written to the read-only filesystem. SerialGC and C1-only keep the
   // JVM's thread count and startup cost down under the limits below.
   java: ["java", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "Main.java"],
+  csharp: ["sh", "run.sh"],
 };
 
 type Limits = { timeoutMs: number; memory: string; cpus: string; pids: string };
@@ -69,8 +100,11 @@ const DEFAULT_LIMITS: Limits = { timeoutMs: 5_000, memory: "128m", cpus: "0.5", 
 // CPU-bound: measured on Docker Desktop, hello-world took ~15s at 0.5 CPU
 // but ~4-7s at 1 CPU (plus ~2s of Docker's own start-up). Hence the larger
 // CPU share and timeout; memory/PIDs are raised for javac and JVM threads.
+// C# is the same shape (Roslyn compile, then a runtime start): ~4-5s at 1 CPU
+// vs ~7s at 0.5.
 const LIMITS: Partial<Record<SupportedLanguage, Limits>> = {
   java: { timeoutMs: 15_000, memory: "256m", cpus: "1", pids: "128" },
+  csharp: { timeoutMs: 15_000, memory: "256m", cpus: "1", pids: "128" },
 };
 
 const MAX_OUTPUT_BYTES = 100_000;
@@ -84,9 +118,12 @@ export async function executeCode(
   const fileName = FILE_NAMES[language];
 
   try {
-    await writeFile(path.join(dir, fileName), code, "utf8");
+    const files = { ...EXTRA_FILES[language], [fileName]: code };
     await chmod(dir, 0o755);
-    await chmod(path.join(dir, fileName), 0o644);
+    for (const [name, contents] of Object.entries(files)) {
+      await writeFile(path.join(dir, name), contents, "utf8");
+      await chmod(path.join(dir, name), 0o644);
+    }
     return await runInContainer(language, dir, `sandbox-${runId}`);
   } finally {
     await rm(dir, { recursive: true, force: true });

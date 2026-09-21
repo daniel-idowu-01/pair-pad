@@ -102,6 +102,7 @@ docker pull node:20-alpine
 docker pull python:3.12-alpine
 docker pull node:22-alpine
 docker pull eclipse-temurin:21-jdk-alpine
+docker pull mcr.microsoft.com/dotnet/sdk:10.0-alpine
 
 echo "==> Installing systemd services"
 cp deploy/pair-pad-web.service /etc/systemd/system/
