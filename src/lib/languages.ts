@@ -31,15 +31,26 @@ export const DISPLAY_LANGUAGES = [
   { id: "php", label: "PHP" },
   { id: "swift", label: "Swift" },
   { id: "kotlin", label: "Kotlin" },
-  { id: "sql", label: "SQL" },
-  { id: "shell", label: "Shell" },
-  { id: "html", label: "HTML" },
-  { id: "css", label: "CSS" },
-  { id: "json", label: "JSON" },
-  { id: "yaml", label: "YAML" },
-  { id: "markdown", label: "Markdown" },
+  // HTML and CSS are one entry: they're written together (a page plus its
+  // <style>), and Monaco's html mode already highlights the embedded CSS.
+  { id: "html", label: "HTML/CSS" },
 ] as const;
 export type DisplayLanguage = (typeof DISPLAY_LANGUAGES)[number]["id"];
+
+// Languages that used to be selectable, mapped to where a room still holding
+// one should land. The language lives in each room's persisted Yjs state, so
+// an old room can carry an id that's no longer in DISPLAY_LANGUAGES.
+const LEGACY_LANGUAGES: Record<string, DisplayLanguage> = {
+  css: "html", // merged into "HTML/CSS"
+};
+
+// Reads a language id from untrusted/persisted state. Returns null when it
+// isn't (or no longer is) a known language, so the caller picks the fallback.
+export function normalizeLanguage(value: unknown): DisplayLanguage | null {
+  if (typeof value !== "string") return null;
+  if (DISPLAY_LANGUAGES.some((lang) => lang.id === value)) return value as DisplayLanguage;
+  return LEGACY_LANGUAGES[value] ?? null;
+}
 
 export function isExecutable(language: string): language is SupportedLanguage {
   return (SUPPORTED_LANGUAGES as readonly string[]).includes(language);
@@ -61,13 +72,7 @@ const DEFAULT_CODE: Record<DisplayLanguage, string> = {
   php: `<?php\n\necho "Hello from PHP!";`,
   swift: `print("Hello from Swift!")`,
   kotlin: `fun main() {\n    println("Hello from Kotlin!")\n}`,
-  sql: `SELECT 'Hello from SQL!' AS greeting;`,
-  shell: `echo "Hello from Shell!"`,
-  html: `<!DOCTYPE html>\n<html>\n  <body>\n    <h1>Hello from HTML!</h1>\n  </body>\n</html>`,
-  css: `/* Hello from CSS! */\nbody {\n  background-color: #222;\n  color: #fff;\n}`,
-  json: `{\n  "message": "Hello from JSON!"\n}`,
-  yaml: `message: Hello from YAML!`,
-  markdown: `# Hello from Markdown!`,
+  html: `<!DOCTYPE html>\n<html>\n  <head>\n    <style>\n      body {\n        background-color: #222;\n        color: #fff;\n        font-family: sans-serif;\n      }\n    </style>\n  </head>\n  <body>\n    <h1>Hello from HTML/CSS!</h1>\n  </body>\n</html>`,
 };
 
 export function defaultCodeFor(language: DisplayLanguage): string {

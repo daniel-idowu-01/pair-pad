@@ -13,6 +13,7 @@ import {
   defaultCodeFor,
   isExecutable,
   isProLanguage,
+  normalizeLanguage,
   type DisplayLanguage,
 } from "@/lib/languages";
 import SidePanel, { type ChatMessage } from "./SidePanel";
@@ -55,7 +56,8 @@ const IDLE_EXECUTION_STATE: ExecutionState = {
 function readExecutionState(map: Y.Map<unknown>): ExecutionState {
   return {
     status: (map.get("status") as ExecutionState["status"]) ?? "idle",
-    language: (map.get("language") as Language) ?? DEFAULT_LANGUAGE,
+    // A room saved before a language was removed can still hold its old id.
+    language: normalizeLanguage(map.get("language")) ?? DEFAULT_LANGUAGE,
     result: (map.get("result") as ExecuteResponse) ?? null,
     error: (map.get("error") as string) ?? null,
     requestedBy: (map.get("requestedBy") as string) ?? null,
@@ -89,10 +91,6 @@ export default function RoomPage() {
     (window as unknown as { MonacoEnvironment: { getWorker: (workerId: string, label: string) => Worker } }).MonacoEnvironment = {
       getWorker: (_workerId, label) => {
         switch (label) {
-          case "json":
-            return new Worker(new URL("monaco-editor/language/json/json.worker.js", import.meta.url), {
-              type: "module",
-            });
           case "css":
           case "scss":
           case "less":
