@@ -113,7 +113,7 @@ npm run dev:all                     # Next.js on :3000 + the collab server on :1
 Open [http://localhost:3000](http://localhost:3000), click **New room**, and
 open the room URL in a second tab - edits in one appear live in the other.
 Write JavaScript or Python in the editor, pick a language from the dropdown,
-and click **Run**. TypeScript, Java, C# and C++ also run, but only for Pro accounts. The
+and click **Run**. TypeScript, Java, C#, C++ and C also run, but only for Pro accounts. The
 `node:20-alpine` / `python:3.12-alpine` / `node:22-alpine` /
 `eclipse-temurin:21-jdk-alpine` / `mcr.microsoft.com/dotnet/sdk:10.0-alpine`
 (~800 MB) / `gcc:14` (~1.5 GB) images are pulled automatically on first run
@@ -195,8 +195,8 @@ and runs it via `docker run` in a fresh, locked-down container:
   OOM-killed (exit code 137) well before it can affect the host.
 - `--read-only` root filesystem with a small `--tmpfs /tmp` for scratch
   space - the container can't persist or tamper with anything. The tmpfs is
-  `noexec` (Docker's default), except for C++, which has to compile to a
-  binary in /tmp and run it: there it's mounted `exec` at 64m. Verified: a
+  `noexec` (Docker's default), except for C and C++, which have to compile to
+  a binary in /tmp and run it: there it's mounted `exec` at 64m. Verified: a
   fork bomb stops at the PID cap and a disk-fill stops at the tmpfs size.
 - `--cap-drop ALL --security-opt no-new-privileges` - no Linux capabilities,
   no privilege escalation inside the container.
@@ -235,7 +235,7 @@ external service.
 - `code` is capped at 20,000 characters before it's ever written to disk
   ([src/app/api/execute/route.ts](src/app/api/execute/route.ts)).
 - `language` is restricted to an allow-list (`javascript`, `python`,
-  `typescript`, `java`, `csharp`, `cpp`) that maps to a fixed, known Docker image - no arbitrary image/language strings
+  `typescript`, `java`, `csharp`, `cpp`, `c`) that maps to a fixed, known Docker image - no arbitrary image/language strings
   reach `docker run`.
 - Output is capped at 100,000 characters while it's being read, not just
   truncated afterward, so a process that floods stdout can't grow our

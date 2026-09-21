@@ -42,6 +42,7 @@ const IMAGES: Record<SupportedLanguage, string> = {
   // Official GCC image (Debian, ~1.5GB) - there's no small stock image with a
   // C++ toolchain, and the sandbox has no network to `apk add` one at run time.
   cpp: "gcc:14",
+  c: "gcc:14",
 };
 
 const FILE_NAMES: Record<SupportedLanguage, string> = {
@@ -53,6 +54,7 @@ const FILE_NAMES: Record<SupportedLanguage, string> = {
   java: "Main.java",
   csharp: "Main.cs",
   cpp: "main.cpp",
+  c: "main.c",
 };
 
 // `dotnet run Main.cs` isn't usable here: it restores from NuGet (no network
@@ -86,10 +88,20 @@ g++ -std=c++20 -O2 -pipe -pthread main.cpp -o /tmp/main
 exec /tmp/main
 `;
 
+// Same shape as C++ above. -lm is needed here (g++ links libm on its own,
+// gcc doesn't): without it, pow()/sqrt() on run-time values fail to link.
+// Default standard (gnu17) is left as-is - there's no compile-time cost to
+// trade off the way there is for C++23.
+const C_RUN_SCRIPT = `set -e
+gcc -O2 -pipe -pthread main.c -o /tmp/main -lm
+exec /tmp/main
+`;
+
 // Extra files written next to the user's code, per language.
 const EXTRA_FILES: Partial<Record<SupportedLanguage, Record<string, string>>> = {
   csharp: { "run.sh": CSHARP_RUN_SCRIPT },
   cpp: { "run.sh": CPP_RUN_SCRIPT },
+  c: { "run.sh": C_RUN_SCRIPT },
 };
 
 const RUN_COMMAND: Record<SupportedLanguage, string[]> = {
@@ -106,6 +118,7 @@ const RUN_COMMAND: Record<SupportedLanguage, string[]> = {
   java: ["java", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "Main.java"],
   csharp: ["sh", "run.sh"],
   cpp: ["sh", "run.sh"],
+  c: ["sh", "run.sh"],
 };
 
 type Limits = {
@@ -135,6 +148,9 @@ const LIMITS: Partial<Record<SupportedLanguage, Limits>> = {
   // g++ compile is ~1-2s of CPU at 1 CPU (a heavier STL/threads snippet ~4s)
   // on top of Docker's own start-up; exec tmpfs is what lets the binary run.
   cpp: { timeoutMs: 15_000, memory: "256m", cpus: "1", pids: "128", tmpfs: "rw,exec,size=64m" },
+  // gcc on C is ~0.3s above the container's own start-up even at 0.5 CPU /
+  // 128m, so C keeps the ordinary limits and only needs the exec tmpfs.
+  c: { ...DEFAULT_LIMITS, tmpfs: "rw,exec,size=64m" },
 };
 
 const MAX_OUTPUT_BYTES = 100_000;
