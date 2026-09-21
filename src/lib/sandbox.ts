@@ -35,12 +35,16 @@ const IMAGES: Record<SupportedLanguage, string> = {
   // stock image with no compiler baked in (the container has no network, so
   // `npx tsx` isn't an option).
   typescript: "node:22-alpine",
+  java: "eclipse-temurin:21-jdk-alpine",
 };
 
 const FILE_NAMES: Record<SupportedLanguage, string> = {
   javascript: "main.js",
   python: "main.py",
   typescript: "main.ts",
+  // Any name works: single-file source launch doesn't tie the file to the
+  // public class, so users can name their class whatever they like.
+  java: "Main.java",
 };
 
 const RUN_COMMAND: Record<SupportedLanguage, string[]> = {
@@ -51,13 +55,25 @@ const RUN_COMMAND: Record<SupportedLanguage, string[]> = {
   // checking them - type errors don't stop a run. --no-warnings hides the
   // "experimental feature" notice that would otherwise prefix every stderr.
   typescript: ["node", "--experimental-transform-types", "--no-warnings", "main.ts"],
+  // `java Main.java` compiles in memory and runs, so no javac step or class
+  // files written to the read-only filesystem. SerialGC and C1-only keep the
+  // JVM's thread count and startup cost down under the limits below.
+  java: ["java", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "Main.java"],
 };
 
-const RUN_TIMEOUT_MS = 5_000;
+type Limits = { timeoutMs: number; memory: string; cpus: string; pids: string };
+
+const DEFAULT_LIMITS: Limits = { timeoutMs: 5_000, memory: "128m", cpus: "0.5", pids: "64" };
+
+// The JVM compiles the source in-process before running it, and that's
+// CPU-bound: measured on Docker Desktop, hello-world took ~15s at 0.5 CPU
+// but ~4-7s at 1 CPU (plus ~2s of Docker's own start-up). Hence the larger
+// CPU share and timeout; memory/PIDs are raised for javac and JVM threads.
+const LIMITS: Partial<Record<SupportedLanguage, Limits>> = {
+  java: { timeoutMs: 15_000, memory: "256m", cpus: "1", pids: "128" },
+};
+
 const MAX_OUTPUT_BYTES = 100_000;
-const MEMORY_LIMIT = "128m";
-const CPU_LIMIT = "0.5";
-const PIDS_LIMIT = "64";
 
 export async function executeCode(
   language: SupportedLanguage,
@@ -82,6 +98,7 @@ function runInContainer(
   hostDir: string,
   containerName: string
 ): Promise<ExecuteResult> {
+  const limits = LIMITS[language] ?? DEFAULT_LIMITS;
   const args = [
     "run",
     "--rm",
@@ -89,10 +106,10 @@ function runInContainer(
     containerName,
     "--network",
     "none",
-    `--memory=${MEMORY_LIMIT}`,
-    `--memory-swap=${MEMORY_LIMIT}`,
-    `--cpus=${CPU_LIMIT}`,
-    `--pids-limit=${PIDS_LIMIT}`,
+    `--memory=${limits.memory}`,
+    `--memory-swap=${limits.memory}`,
+    `--cpus=${limits.cpus}`,
+    `--pids-limit=${limits.pids}`,
     "--cap-drop",
     "ALL",
     "--security-opt",
@@ -126,7 +143,7 @@ function runInContainer(
       // of container state (stops it first if running, then removes it).
       spawn("docker", ["rm", "-f", containerName]);
       child.kill("SIGKILL");
-    }, RUN_TIMEOUT_MS);
+    }, limits.timeoutMs);
 
     child.stdout.on("data", (chunk: Buffer) => {
       if (stdout.length < MAX_OUTPUT_BYTES) stdout += chunk.toString("utf8");

@@ -3,12 +3,12 @@
  * module scope - fine server-side, but importing it from a client
  * component crashes Turbopack. This file has no such imports.
  */
-export const SUPPORTED_LANGUAGES = ["javascript", "python", "typescript"] as const;
+export const SUPPORTED_LANGUAGES = ["javascript", "python", "typescript", "java"] as const;
 export type SupportedLanguage = (typeof SUPPORTED_LANGUAGES)[number];
 
 // Executable languages that need an active Pro plan to run. Enforced
 // server-side in src/app/api/execute/route.ts; the room UI only mirrors it.
-export const PRO_LANGUAGES: readonly SupportedLanguage[] = ["typescript"];
+export const PRO_LANGUAGES: readonly SupportedLanguage[] = ["typescript", "java"];
 
 export function isProLanguage(language: string): boolean {
   return (PRO_LANGUAGES as readonly string[]).includes(language);
