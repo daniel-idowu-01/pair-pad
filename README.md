@@ -113,13 +113,15 @@ npm run dev:all                     # Next.js on :3000 + the collab server on :1
 Open [http://localhost:3000](http://localhost:3000), click **New room**, and
 open the room URL in a second tab - edits in one appear live in the other.
 Write JavaScript or Python in the editor, pick a language from the dropdown,
-and click **Run**. The `node:20-alpine` / `python:3.12-alpine` images are
-pulled automatically on first run if not already present; pull them ahead of
-time for a faster first demo:
+and click **Run**. TypeScript also runs, but only for Pro accounts. The
+`node:20-alpine` / `python:3.12-alpine` / `node:22-alpine` images
+are pulled automatically on first run if not already present; pull them ahead
+of time for a faster first demo:
 
 ```bash
 docker pull node:20-alpine
 docker pull python:3.12-alpine
+docker pull node:22-alpine
 ```
 
 Mongo runs on host port **27018**, not the default 27017 - deliberately, to
@@ -223,8 +225,8 @@ external service.
 **Server-side enforcement (independent of the sandbox itself):**
 - `code` is capped at 20,000 characters before it's ever written to disk
   ([src/app/api/execute/route.ts](src/app/api/execute/route.ts)).
-- `language` is restricted to an allow-list (`javascript`, `python`) that
-  maps to a fixed, known Docker image - no arbitrary image/language strings
+- `language` is restricted to an allow-list (`javascript`, `python`,
+  `typescript`) that maps to a fixed, known Docker image - no arbitrary image/language strings
   reach `docker run`.
 - Output is capped at 100,000 characters while it's being read, not just
   truncated afterward, so a process that floods stdout can't grow our
@@ -494,7 +496,7 @@ everyone else connects fine.
   and persistence, above)
 - **Auth**: GitHub OAuth via Auth.js v5 (`next-auth@beta`) - see Auth, above
 - **Execution**: direct per-run Docker containers (`node:20-alpine`,
-  `python:3.12-alpine`) - see [src/lib/sandbox.ts](src/lib/sandbox.ts)
+  `python:3.12-alpine`, `node:22-alpine`) - see [src/lib/sandbox.ts](src/lib/sandbox.ts)
 - **Video calling**: peer-to-peer WebRTC mesh, signaled over a second
   WebSocket connection on the same collab server - see Video calling, above
 

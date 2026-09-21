@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Space_Grotesk, JetBrains_Mono } from "next/font/google";
 import { signIn, signOut, useSession } from "next-auth/react";
 import { nanoid } from "nanoid";
-import { DISPLAY_LANGUAGES, isExecutable } from "@/lib/languages";
+import { DISPLAY_LANGUAGES, isExecutable, isProLanguage } from "@/lib/languages";
 import Reveal from "./Reveal";
 import styles from "./landing.module.css";
 
@@ -89,6 +89,7 @@ const PLANS = [
     tagline: "For bigger rooms and the ones you want back.",
     features: [
       "Everything in Free",
+      "Live TypeScript execution",
       "Unlimited collaborators per room",
       "View-only spectator links",
       `Unlimited saved rooms - "My rooms" history never expires`,
@@ -290,7 +291,7 @@ export default function Home() {
         <h2 className={styles.sectionTitle}>Write in anything.</h2>
         <p className={styles.langCaption}>
           Syntax highlighting for all {DISPLAY_LANGUAGES.length} of these - JavaScript and Python
-          also run for real, sandboxed, right in the room.
+          also run for real, sandboxed, right in the room. TypeScript runs too, on Pro.
         </p>
         <div className={styles.langGrid}>
           {DISPLAY_LANGUAGES.map((lang) => {
@@ -302,7 +303,11 @@ export default function Home() {
               >
                 <span className={styles.langGlyph}>{lang.label.slice(0, 2).toUpperCase()}</span>
                 <span className={styles.langLabel}>{lang.label}</span>
-                {executable && <span className={styles.langBadge}>runs live</span>}
+                {executable && (
+                  <span className={styles.langBadge}>
+                    {isProLanguage(lang.id) ? "runs live · pro" : "runs live"}
+                  </span>
+                )}
               </div>
             );
           })}

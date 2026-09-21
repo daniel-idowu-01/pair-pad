@@ -100,6 +100,7 @@ sudo -u "$APP_USER" bash -c 'set -a; source .env.production; set +a; npm ci && n
 echo "==> Pulling sandbox execution images"
 docker pull node:20-alpine
 docker pull python:3.12-alpine
+docker pull node:22-alpine
 
 echo "==> Installing systemd services"
 cp deploy/pair-pad-web.service /etc/systemd/system/

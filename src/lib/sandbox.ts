@@ -31,16 +31,26 @@ export type ExecuteResult = {
 const IMAGES: Record<SupportedLanguage, string> = {
   javascript: "node:20-alpine",
   python: "python:3.12-alpine",
+  // Node 22.7+ can strip/transform types natively, so TypeScript runs from a
+  // stock image with no compiler baked in (the container has no network, so
+  // `npx tsx` isn't an option).
+  typescript: "node:22-alpine",
 };
 
 const FILE_NAMES: Record<SupportedLanguage, string> = {
   javascript: "main.js",
   python: "main.py",
+  typescript: "main.ts",
 };
 
 const RUN_COMMAND: Record<SupportedLanguage, string[]> = {
   javascript: ["node", "main.js"],
   python: ["python", "main.py"],
+  // transform-types (not just strip-types) so enums, namespaces and
+  // constructor parameter properties work. This erases types without
+  // checking them - type errors don't stop a run. --no-warnings hides the
+  // "experimental feature" notice that would otherwise prefix every stderr.
+  typescript: ["node", "--experimental-transform-types", "--no-warnings", "main.ts"],
 };
 
 const RUN_TIMEOUT_MS = 5_000;

@@ -8,7 +8,13 @@ import * as Y from "yjs";
 import { WebsocketProvider } from "y-websocket";
 import type { editor as MonacoEditorNS } from "monaco-editor";
 import { colorForSeed, identityFromSeed, type UserIdentity } from "@/lib/identity";
-import { DISPLAY_LANGUAGES, defaultCodeFor, isExecutable, type DisplayLanguage } from "@/lib/languages";
+import {
+  DISPLAY_LANGUAGES,
+  defaultCodeFor,
+  isExecutable,
+  isProLanguage,
+  type DisplayLanguage,
+} from "@/lib/languages";
 import SidePanel, { type ChatMessage } from "./SidePanel";
 import { recordRoomVisit } from "@/app/rooms/actions";
 import styles from "./room.module.css";
@@ -340,6 +346,13 @@ export default function RoomPage() {
     const yExecution = yExecutionRef.current;
     if (!ydoc || !yExecution || !identity || isViewOnly || !isExecutable(execution.language)) return;
 
+    // Handled before touching yExecution: that state is shared, so a free
+    // user's rejected run would otherwise show an error to the whole room.
+    if (needsPro) {
+      handleUpgrade();
+      return;
+    }
+
     ydoc.transact(() => {
       yExecution.set("status", "running");
       yExecution.set("requestedBy", identity.name);
@@ -427,6 +440,10 @@ export default function RoomPage() {
   }
 
   const running = execution.status === "running";
+  // Whoever clicks Run needs Pro for a Pro language, not the room's host.
+  // Not flagged while the session is still loading, so a Pro user doesn't
+  // see the lock flash on page load.
+  const needsPro = isProLanguage(execution.language) && !isPro && sessionStatus !== "loading";
   const activeUsers = identity ? [identity, ...Object.values(remoteUsers)] : Object.values(remoteUsers);
 
   return (
@@ -579,10 +596,12 @@ export default function RoomPage() {
                 ? "Read-only link - can't run code"
                 : !isExecutable(execution.language)
                   ? `Execution isn't supported for ${execution.language} yet`
-                  : undefined
+                  : needsPro
+                    ? `Running ${execution.language} is a Pro feature - upgrade to run it`
+                    : undefined
             }
           >
-            {running ? "Running…" : "Run"}
+            {running ? "Running…" : needsPro ? "Run 🔒" : "Run"}
           </button>
           <button className={styles.chatToggle} onClick={toggleChatPanel}>
             Chat
