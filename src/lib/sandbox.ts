@@ -39,6 +39,9 @@ const IMAGES: Record<SupportedLanguage, string> = {
   // The SDK image, not the runtime one: it carries the Roslyn compiler and
   // reference assemblies that the run script below compiles against.
   csharp: "mcr.microsoft.com/dotnet/sdk:10.0-alpine",
+  // Official GCC image (Debian, ~1.5GB) - there's no small stock image with a
+  // C++ toolchain, and the sandbox has no network to `apk add` one at run time.
+  cpp: "gcc:14",
 };
 
 const FILE_NAMES: Record<SupportedLanguage, string> = {
@@ -49,6 +52,7 @@ const FILE_NAMES: Record<SupportedLanguage, string> = {
   // public class, so users can name their class whatever they like.
   java: "Main.java",
   csharp: "Main.cs",
+  cpp: "main.cpp",
 };
 
 // `dotnet run Main.cs` isn't usable here: it restores from NuGet (no network
@@ -72,9 +76,20 @@ dotnet "$CSC" -nologo -target:exe -out:/tmp/main.dll -langversion:latest $R /tmp
 exec dotnet /tmp/main.dll
 `;
 
+// Compiled straight to /tmp (the only writable place - see the exec tmpfs in
+// LIMITS below). -std=c++20, not 23: measured on the same hello-world,
+// c++23 compiled ~2s slower for no benefit to typical snippets. -O2 costs no
+// noticeable compile time here and keeps the user's own loops fast; -pthread
+// so std::thread links. g++ already reports diagnostics on stderr.
+const CPP_RUN_SCRIPT = `set -e
+g++ -std=c++20 -O2 -pipe -pthread main.cpp -o /tmp/main
+exec /tmp/main
+`;
+
 // Extra files written next to the user's code, per language.
 const EXTRA_FILES: Partial<Record<SupportedLanguage, Record<string, string>>> = {
   csharp: { "run.sh": CSHARP_RUN_SCRIPT },
+  cpp: { "run.sh": CPP_RUN_SCRIPT },
 };
 
 const RUN_COMMAND: Record<SupportedLanguage, string[]> = {
@@ -90,9 +105,21 @@ const RUN_COMMAND: Record<SupportedLanguage, string[]> = {
   // JVM's thread count and startup cost down under the limits below.
   java: ["java", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "Main.java"],
   csharp: ["sh", "run.sh"],
+  cpp: ["sh", "run.sh"],
 };
 
-type Limits = { timeoutMs: number; memory: string; cpus: string; pids: string };
+type Limits = {
+  timeoutMs: number;
+  memory: string;
+  cpus: string;
+  pids: string;
+  // Options for the /tmp mount. Docker mounts tmpfs noexec by default, which
+  // is what we want - except for languages that compile to a binary in /tmp
+  // and then have to run it.
+  tmpfs?: string;
+};
+
+const DEFAULT_TMPFS = "rw,size=16m";
 
 const DEFAULT_LIMITS: Limits = { timeoutMs: 5_000, memory: "128m", cpus: "0.5", pids: "64" };
 
@@ -105,6 +132,9 @@ const DEFAULT_LIMITS: Limits = { timeoutMs: 5_000, memory: "128m", cpus: "0.5", 
 const LIMITS: Partial<Record<SupportedLanguage, Limits>> = {
   java: { timeoutMs: 15_000, memory: "256m", cpus: "1", pids: "128" },
   csharp: { timeoutMs: 15_000, memory: "256m", cpus: "1", pids: "128" },
+  // g++ compile is ~1-2s of CPU at 1 CPU (a heavier STL/threads snippet ~4s)
+  // on top of Docker's own start-up; exec tmpfs is what lets the binary run.
+  cpp: { timeoutMs: 15_000, memory: "256m", cpus: "1", pids: "128", tmpfs: "rw,exec,size=64m" },
 };
 
 const MAX_OUTPUT_BYTES = 100_000;
@@ -153,7 +183,7 @@ function runInContainer(
     "no-new-privileges",
     "--read-only",
     "--tmpfs",
-    "/tmp:rw,size=16m",
+    `/tmp:${limits.tmpfs ?? DEFAULT_TMPFS}`,
     "-v",
     `${hostDir}:/code:ro`,
     "-w",
