@@ -671,7 +671,7 @@ export default function RoomPage() {
         </div>
       </header>
 
-      <div className={styles.body}>
+      <div className={isLivePreviewLanguage(execution.language) ? `${styles.body} ${styles.bodyPreview}` : styles.body}>
         <div className={styles.editorWrap}>
           {monacoReady ? (
             <Editor
@@ -692,7 +692,7 @@ export default function RoomPage() {
         </div>
 
         {isLivePreviewLanguage(execution.language) ? (
-          <div className={styles.outputWrap}>
+          <div className={`${styles.outputWrap} ${styles.previewWrap}`}>
             <div className={styles.outputHeader}>
               <span>Preview</span>
             </div>

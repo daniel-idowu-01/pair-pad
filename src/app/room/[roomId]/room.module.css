@@ -263,9 +263,24 @@
   min-height: 0;
 }
 
+/* Side-by-side instead of stacked, only for the live HTML/CSS/JS preview -
+   every other language keeps the editor-on-top/output-below layout above.
+   Overridden back to column below 640px (see media query) - a horizontal
+   split has no room to breathe on a phone. */
+.bodyPreview {
+  flex-direction: row;
+}
+
 .editorWrap {
   flex: 3;
   min-height: 0;
+}
+
+.bodyPreview .editorWrap {
+  /* Even split with .previewWrap below, not the 3:1 stacked ratio - seeing
+     the rendered result matters as much as the code for this one. */
+  flex: 1;
+  min-width: 0;
 }
 
 .editorLoading {
@@ -285,6 +300,15 @@
   flex-direction: column;
   border-top: 1px solid var(--border);
   background: var(--surface);
+}
+
+.previewWrap {
+  /* A left divider between editor and preview, not a top one - this panel
+     sits beside the editor, not below it (see .bodyPreview above). */
+  border-top: none;
+  border-left: 1px solid var(--border);
+  min-height: 0;
+  min-width: 0;
 }
 
 .outputHeader {
@@ -580,6 +604,22 @@
   }
 
   .outputWrap {
+    min-height: 110px;
+  }
+
+  /* Back to stacked even for the preview - a side-by-side split leaves
+     neither the editor nor the preview usable at phone width. */
+  .bodyPreview {
+    flex-direction: column;
+  }
+
+  .bodyPreview .editorWrap {
+    flex: 3;
+  }
+
+  .previewWrap {
+    border-left: none;
+    border-top: 1px solid var(--border);
     min-height: 110px;
   }
 }
