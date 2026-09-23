@@ -33,7 +33,14 @@ type ExecuteResponse = {
   exitCode: number | null;
   signal: string | null;
   timedOut: boolean;
+  durationMs: number;
 };
+
+// "820ms" below 1s (where the extra precision is the useful part), "4.3s"
+// above it (where nobody needs millisecond precision).
+function formatDuration(ms: number): string {
+  return ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`;
+}
 
 // Shared across every client in the room via a Y.Map on the same document
 // used for the code - running, the result, and who ran it all broadcast for
@@ -759,6 +766,8 @@ export default function RoomPage() {
                 <span className={styles.exitCode}>
                   exit code: {execution.result.exitCode ?? "-"}
                   {execution.result.timedOut && " (timed out)"}
+                  {" · "}
+                  {formatDuration(execution.result.durationMs)}
                 </span>
               )}
             </div>

@@ -26,6 +26,15 @@ export type ExecuteResult = {
   exitCode: number | null;
   signal: string | null;
   timedOut: boolean;
+  // Wall-clock time of the whole `docker run` invocation, not just the
+  // user's program - includes container start-up and, for compiled
+  // languages, the compile step. That's deliberate: it's the same
+  // container-level vantage point exitCode/timedOut already report from,
+  // and it's what "how long did Run take" means from the room's side of
+  // the fetch() call. Isolating just the program's own runtime would need
+  // per-language in-container timing (a `time` wrapper per run script) -
+  // more invasive for a number that's mostly useful as a rough signal.
+  durationMs: number;
 };
 
 const IMAGES: Record<SupportedLanguage, string> = {
@@ -361,6 +370,7 @@ function runInContainer(
   ];
 
   return new Promise((resolve, reject) => {
+    const startedAt = Date.now();
     const child = spawn("docker", args);
     let stdout = "";
     let stderr = "";
@@ -404,6 +414,7 @@ function runInContainer(
         exitCode,
         signal,
         timedOut,
+        durationMs: Date.now() - startedAt,
       });
     });
   });
