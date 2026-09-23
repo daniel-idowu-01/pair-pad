@@ -203,10 +203,7 @@ export default function RoomPage() {
   // rather than just disconnecting - see server/collab-server.mjs.
   const [roomFullReason, setRoomFullReason] = useState<string | null>(null);
   const [execution, setExecution] = useState<ExecutionState>(IDLE_EXECUTION_STATE);
-  // HTML/CSS/JS's live preview - rendered entirely client-side (see the
-  // isLivePreviewLanguage effect below), so unlike `execution` this never
-  // touches yExecution/the server: nothing here is shared room state beyond
-  // the editor text itself, which is already synced.
+  // HTML/CSS/JS's live preview - client-side only, never touches yExecution.
   const [htmlPreviewSrc, setHtmlPreviewSrc] = useState("");
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [panelOpen, setPanelOpen] = useState(false);
@@ -328,18 +325,11 @@ export default function RoomPage() {
     };
   }, [editorInstance, roomId]);
 
-  // Debounced live preview for HTML/CSS/JS: re-renders from whatever's
-  // currently in the (already Yjs-synced) editor, for local edits and
-  // remote ones alike - y-monaco applies remote changes through the same
-  // Monaco model, so onDidChangeModelContent fires for both. No new synced
-  // state, no server round-trip; every client renders its own copy from the
-  // same text everyone's already looking at.
+  // Debounced live preview for HTML/CSS/JS: reads from the same Yjs-synced
+  // Monaco model everyone's editing, for local and remote edits alike.
   useEffect(() => {
     if (!editorInstance || !isLivePreviewLanguage(execution.language)) return;
-    // Seeds the preview immediately on entering html mode (or on mount,
-    // already there) - imperatively reading Monaco's current value, not
-    // state React already has, so there's nothing to "derive during render"
-    // instead of this.
+    // Seeds immediately on entering html mode, not just on future edits.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setHtmlPreviewSrc(editorInstance.getValue());
     let debounceTimer: ReturnType<typeof setTimeout> | undefined;
@@ -354,23 +344,13 @@ export default function RoomPage() {
     };
   }, [editorInstance, execution.language]);
 
-  // KNOWN LIMITATION, not something fixable here: if two people change the
-  // language within the same sync round-trip, each independently decides
-  // "the buffer's untouched, I'll swap in my new default" and calls
-  // setValue() locally. y-monaco turns each local setValue into offset-based
-  // ytext ops; Yjs's Y.Text CRDT then has two *concurrent* full-buffer
-  // inserts to reconcile, and - correctly, per how any leaderless CRDT
-  // merges concurrent inserts - keeps both rather than letting one clobber
-  // the other, producing the two templates concatenated (verified with two
-  // real browser clients switching language at the same moment). Swapping
-  // this for a raw ytext.delete()+insert() doesn't avoid it either - same
-  // root cause either way, it's Yjs's merge semantics, not this specific
-  // API - and would reintroduce the *other*, already-fixed bug the comment
-  // below describes. Once it happens, isUntouched below can never match
-  // again for that buffer (concatenated text matches no known template),
-  // so the dropdown looks "stuck" - that's what handleResetToDefault is
-  // for: an explicit, unconditional way out that doesn't depend on
-  // fuzzy-matching the current text at all.
+  // KNOWN LIMITATION: if two people change the language at nearly the same
+  // moment, each locally swaps in their own new default, and Yjs's CRDT -
+  // correctly, per how concurrent inserts merge - can keep both instead of
+  // one clobbering the other, concatenating the two templates (verified
+  // with two real clients). Once that happens isUntouched below can never
+  // match again, so the dropdown looks stuck - handleResetToDefault is the
+  // unconditional way out.
   function handleLanguageChange(next: Language) {
     const ydoc = ydocRef.current;
     const yExecution = yExecutionRef.current;
@@ -396,11 +376,9 @@ export default function RoomPage() {
     }
   }
 
-  // Unconditional reset, unlike the auto-swap above - confirmed first since
-  // it discards whatever's in the (shared, room-wide) buffer, template or
-  // real code, no fuzzy "does this look untouched" check involved. The
-  // deliberate escape hatch for the rare concurrent-switch corruption
-  // described above, and just a generically useful "start over" action.
+  // Unconditional, unlike the auto-swap above - no "does this look
+  // untouched" check, just a confirm and a full replace. The escape hatch
+  // for the corruption described above.
   function handleResetToDefault() {
     if (isViewOnly || !editorInstance) return;
     const confirmed = window.confirm(
@@ -742,11 +720,7 @@ export default function RoomPage() {
             <div className={styles.outputHeader}>
               <span>Preview</span>
             </div>
-            {/* No allow-same-origin (opaque origin: no access to this app's
-                cookies/storage, can't navigate the top page, can't open
-                popups) and no CSP header option for srcDoc content - see
-                buildPreviewDoc for the injected <meta> CSP that covers what
-                the sandbox attribute alone doesn't (outbound network). */}
+            {/* See htmlPreview.ts for the sandbox/CSP isolation this relies on. */}
             <iframe
               title="Live HTML/CSS/JS preview"
               className={styles.previewFrame}

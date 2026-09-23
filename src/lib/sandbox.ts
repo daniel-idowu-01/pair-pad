@@ -26,14 +26,8 @@ export type ExecuteResult = {
   exitCode: number | null;
   signal: string | null;
   timedOut: boolean;
-  // Wall-clock time of the whole `docker run` invocation, not just the
-  // user's program - includes container start-up and, for compiled
-  // languages, the compile step. That's deliberate: it's the same
-  // container-level vantage point exitCode/timedOut already report from,
-  // and it's what "how long did Run take" means from the room's side of
-  // the fetch() call. Isolating just the program's own runtime would need
-  // per-language in-container timing (a `time` wrapper per run script) -
-  // more invasive for a number that's mostly useful as a rough signal.
+  // Wall-clock time of the whole `docker run` invocation, including
+  // container start-up and any compile step - not just the user's program.
   durationMs: number;
 };
 
@@ -52,30 +46,17 @@ const IMAGES: Record<SupportedLanguage, string> = {
   // C++ toolchain, and the sandbox has no network to `apk add` one at run time.
   cpp: "gcc:14",
   c: "gcc:14",
-  // Built locally, not pulled from a registry - see
-  // deploy/go-sandbox/Dockerfile for why (a pre-warmed Go build cache baked
-  // in at build time; there's no public image that has this).
+  // Built locally, not pulled - see deploy/go-sandbox/Dockerfile for why
+  // (a pre-warmed Go build cache baked in at build time).
   go: "pair-pad-go-sandbox:1.23-alpine",
-  // Official image. Unlike Go, plain rustc needs no writable cache or extra
-  // env to compile a single stdlib-only file, so this is a stock pull like
-  // Java/C#/C++/C rather than a custom build like Go.
+  // Official image - unlike Go, rustc needs no writable cache to compile a
+  // single stdlib-only file, so no custom build is needed here.
   rust: "rust:1-alpine",
-  // Interpreted, like JavaScript/Python - no compiler, no writable cache,
-  // and the default limits below are already enough (measured).
   ruby: "ruby:3.3-alpine",
-  // Interpreted, same shape as Ruby - no compiler, no writable cache.
   php: "php:8.3-cli-alpine",
-  // swift: "swift:5.10-jammy", - suspended, see languages.ts SUPPORTED_LANGUAGES
-  // comment. (The full image, not "-slim" - slim is a runtime-only base with
-  // no swiftc at all. No official Alpine/musl image exists - Swift's musl
-  // support is still experimental - so this would be Ubuntu-based like the
-  // .NET SDK and GCC images, at ~2.6GB.)
-  // kotlin: "pair-pad-kotlin-sandbox:2.0.21", - suspended, see languages.ts
-  // SUPPORTED_LANGUAGES comment. Locally built like Go: no Docker Official
-  // Image exists, and the commonly-referenced community image
-  // (zenika/kotlin) was unreliable when tested (404s, hanging pulls) - see
-  // deploy/kotlin-sandbox/Dockerfile, which installs the official JetBrains
-  // compiler on the same eclipse-temurin base Java already uses.
+  // swift/kotlin: suspended, see languages.ts SUPPORTED_LANGUAGES comment.
+  // swift: "swift:5.10-jammy",
+  // kotlin: "pair-pad-kotlin-sandbox:2.0.21", - see deploy/kotlin-sandbox/Dockerfile
 };
 
 const FILE_NAMES: Record<SupportedLanguage, string> = {
@@ -92,16 +73,13 @@ const FILE_NAMES: Record<SupportedLanguage, string> = {
   rust: "main.rs",
   ruby: "main.rb",
   php: "main.php",
-  // swift: "main.swift", - suspended, see SUPPORTED_LANGUAGES in languages.ts
-  // kotlin: "main.kt", - suspended, see SUPPORTED_LANGUAGES in languages.ts
+  // swift: "main.swift",
+  // kotlin: "main.kt",
 };
 
 // `dotnet run Main.cs` isn't usable here: it restores from NuGet (no network
-// in the sandbox - it retried for ~2 minutes before failing) and wants a
-// writable home directory. Calling the SDK's Roslyn compiler directly skips
-// both, and the whole thing then only writes small files to /tmp. Shipped as a
-// file next to the user's code, not `sh -c`, so no quoting through docker.
-// Constant text - user code only ever reaches it as Main.cs.
+// in the sandbox) and wants a writable home directory. Calling the SDK's
+// Roslyn compiler directly skips both.
 const CSHARP_RUN_SCRIPT = `set -e
 export DOTNET_EnableDiagnostics=0 DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1
 CSC=$(echo /usr/share/dotnet/sdk/*/Roslyn/bincore/csc.dll)
@@ -117,35 +95,23 @@ dotnet "$CSC" -nologo -target:exe -out:/tmp/main.dll -langversion:latest $R /tmp
 exec dotnet /tmp/main.dll
 `;
 
-// Compiled straight to /tmp (the only writable place - see the exec tmpfs in
-// LIMITS below). -std=c++20, not 23: measured on the same hello-world,
-// c++23 compiled ~2s slower for no benefit to typical snippets. -O2 costs no
-// noticeable compile time here and keeps the user's own loops fast; -pthread
-// so std::thread links. g++ already reports diagnostics on stderr.
+// Compiled to /tmp (the exec tmpfs in LIMITS below) then run directly.
 const CPP_RUN_SCRIPT = `set -e
 g++ -std=c++20 -O2 -pipe -pthread main.cpp -o /tmp/main
 exec /tmp/main
 `;
 
-// Same shape as C++ above. -lm is needed here (g++ links libm on its own,
-// gcc doesn't): without it, pow()/sqrt() on run-time values fail to link.
-// Default standard (gnu17) is left as-is - there's no compile-time cost to
-// trade off the way there is for C++23.
+// -lm is needed here (g++ links libm on its own, gcc doesn't) - without it,
+// pow()/sqrt() on run-time values fail to link.
 const C_RUN_SCRIPT = `set -e
 gcc -O2 -pipe -pthread main.c -o /tmp/main -lm
 exec /tmp/main
 `;
 
-// `go run`/`go build` need a writable GOCACHE (see
-// deploy/go-sandbox/Dockerfile). GOPROXY=off and GO111MODULE=off since
-// there's no go.mod and no network to resolve one against - stdlib-only
-// programs need neither, and this makes sure a typo'd import fails fast
-// with a normal compile error instead of hanging on a proxy lookup.
-// `go build` + exec, not `go run`: `go run` always exits 1 on a failure and
-// prints "exit status N"/"signal: killed" as text instead of propagating
-// the program's actual exit code or signal - building our own binary and
-// exec'ing it keeps exit codes and OOM kills consistent with every other
-// compiled language here.
+// `go build` + exec, not `go run`: the latter always exits 1 on failure and
+// prints "exit status N" as text instead of propagating the real exit code
+// or signal. GOCACHE needs to be writable - see deploy/go-sandbox/Dockerfile
+// for the pre-warmed cache this copies in.
 const GO_RUN_SCRIPT = `set -e
 export GOCACHE=/tmp/gocache GOPATH=/tmp/gopath GOPROXY=off GO111MODULE=off GOFLAGS=-mod=mod
 cp -r /opt/gocache-warm "$GOCACHE"
@@ -153,63 +119,30 @@ go build -o /tmp/main main.go
 exec /tmp/main
 `;
 
-// -O (not the cargo-only "--release"): rustc alone has no notion of a
-// release profile. No build cache to warm, unlike Go - a single stdlib-only
-// file compiles straight to /tmp with nothing extra configured (verified:
-// no writable $CARGO_HOME/registry needed unless pulling in external
-// crates, which the sandbox's no-network policy already rules out).
-// Diagnostics already go to stderr.
 const RUST_RUN_SCRIPT = `set -e
 rustc -O main.rs -o /tmp/main
 exec /tmp/main
 `;
 
-// Swift is suspended (see SUPPORTED_LANGUAGES in languages.ts) - kept here,
-// commented out rather than deleted, since it's a working implementation
-// with two non-obvious fixes already found and verified:
+// Swift/Kotlin: suspended, see SUPPORTED_LANGUAGES in languages.ts. Kept
+// commented out rather than deleted - both are working implementations.
 //
-// HOME=/tmp so swiftc's clang module cache (~/.cache/clang/ModuleCache, used
-// to build the SwiftShims/Foundation C modules) lands somewhere writable -
-// without it every compile fails outright ("Read-only file system"), even
-// for a program that imports nothing. `1>&2` on the compile step: swiftc
-// writes a generic "error: fatalError" wrapper line to stdout on ANY compile
-// failure (confirmed - separate from the real diagnostic, which already
-// goes to stderr), so without this a failed compile would leak that stray
-// line into the program's own stdout.
-// SWIFT_BACKTRACE=enable=no: a runtime crash (e.g. array-out-of-bounds)
-// otherwise triggers Swift's own backtracer, which dumps ~40 lines of raw
-// addresses to stderr (confirmed: correctly on stderr, not stdout, so this
-// isn't a correctness fix like the compile-stdout one above) before the
-// process exits with the same signal either way - not useful in a room's
-// output panel, so this disables it for a plain, short signal message.
+// Swift needs HOME=/tmp (swiftc's module cache needs somewhere writable)
+// and `1>&2` on the compile step (swiftc leaks a stray "error: fatalError"
+// line onto stdout on any compile failure otherwise). SWIFT_BACKTRACE=no
+// suppresses a ~40-line raw-address dump on runtime crashes.
 //
 // const SWIFT_RUN_SCRIPT = `set -e
 // export HOME=/tmp SWIFT_BACKTRACE=enable=no
 // (swiftc -O main.swift -o /tmp/main 1>&2)
 // exec /tmp/main
 // `;
-
-// Kotlin is suspended (see SUPPORTED_LANGUAGES in languages.ts) for a
-// different reason than Swift: not resources so much as raw wall-clock
-// time. kotlinc runs on its own JVM and pays a large, largely fixed
-// per-invocation cost loading the compiler itself (measured: even a 1-line
-// hello-world took ~41-48s unoptimized) that dwarfs the cost of compiling
-// the user's actual code - a program with a genuine compile error still
-// took ~34s to fail, since the frontend has to fully spin up before it can
-// even report that. Tuning found a floor, not a fix:
-// - JAVA_OPTS with -XX:+UseSerialGC -XX:TieredStopAtLevel=1 (same trick as
-//   JAVA_RUN_COMMAND below) cut it from ~48s to ~24s.
-// - 2 CPUs helped further (~18-19s); more CPUs past that barely moved it
-//   (~17.5s at 4) - the cold-start cost isn't very parallelizable.
-// - Skipping -include-runtime (put kotlin-stdlib.jar on the classpath
-//   instead of bundling it into the output jar) saved almost nothing -
-//   confirms the compiler's own startup dominates, not jar packaging.
-// - Needs real memory headroom regardless of the -Xmx cap on its own heap:
-//   512m reliably OOM-killed it (exit 137) even for a trivial program;
-//   640-768m did not.
-// None of this gets a typical run under ~18-24s, well past every other
-// language here (worst case 15s, most well under 5s) - see the languages.ts
-// comment for the tradeoff and reactivation steps.
+//
+// Kotlin: kotlinc's own JVM pays a large, largely fixed per-invocation
+// startup cost that dwarfs compiling the user's code - even a trivial
+// program takes ~18-24s best case after tuning (SerialGC, no tiered JIT,
+// 2 CPUs), well past every other language here. See languages.ts for the
+// full tradeoff.
 //
 // const KOTLIN_RUN_SCRIPT = `set -e
 // export HOME=/tmp JAVA_OPTS="-Xmx384M -Xms64M -XX:+UseSerialGC -XX:TieredStopAtLevel=1"
@@ -245,9 +178,6 @@ const RUN_COMMAND: Record<SupportedLanguage, string[]> = {
   c: ["sh", "run.sh"],
   go: ["sh", "run.sh"],
   rust: ["sh", "run.sh"],
-  // No run script needed - unlike the compiled languages above, nothing
-  // here is written to disk or needs a writable cache. Same shape as
-  // javascript/python.
   ruby: ["ruby", "main.rb"],
   // display_errors=stderr: PHP CLI's default sends warnings/fatal errors to
   // stdout, mixed in with the program's own output (unlike every other
@@ -272,45 +202,21 @@ const DEFAULT_TMPFS = "rw,size=16m";
 
 const DEFAULT_LIMITS: Limits = { timeoutMs: 5_000, memory: "128m", cpus: "0.5", pids: "64" };
 
-// The JVM compiles the source in-process before running it, and that's
-// CPU-bound: measured on Docker Desktop, hello-world took ~15s at 0.5 CPU
-// but ~4-7s at 1 CPU (plus ~2s of Docker's own start-up). Hence the larger
-// CPU share and timeout; memory/PIDs are raised for javac and JVM threads.
-// C# is the same shape (Roslyn compile, then a runtime start): ~4-5s at 1 CPU
-// vs ~7s at 0.5.
+// The JVM/Roslyn compile in-process before running, which is CPU-bound -
+// hence the larger CPU share and timeout for java/csharp.
 const LIMITS: Partial<Record<SupportedLanguage, Limits>> = {
   java: { timeoutMs: 15_000, memory: "256m", cpus: "1", pids: "128" },
   csharp: { timeoutMs: 15_000, memory: "256m", cpus: "1", pids: "128" },
-  // g++ compile is ~1-2s of CPU at 1 CPU (a heavier STL/threads snippet ~4s)
-  // on top of Docker's own start-up; exec tmpfs is what lets the binary run.
   cpp: { timeoutMs: 15_000, memory: "256m", cpus: "1", pids: "128", tmpfs: "rw,exec,size=64m" },
-  // gcc on C is ~0.3s above the container's own start-up even at 0.5 CPU /
-  // 128m, so C keeps the ordinary limits and only needs the exec tmpfs.
+  // gcc/g++ need the exec tmpfs to run their compiled binary; C stays at the
+  // default memory/CPU since compiling it is much cheaper than C++.
   c: { ...DEFAULT_LIMITS, tmpfs: "rw,exec,size=64m" },
-  // The warmed GOCACHE is ~143MB, copied fresh into tmpfs on every run
-  // (nothing persists between runs - see go-sandbox/Dockerfile); tmpfs
-  // counts against --memory on Linux, so both need real headroom above
-  // that. Measured: ~192m/176m OOM-kills the link step on a net/http
-  // program; 256m/200m at 1 CPU runs the same program in ~5-6.5s.
+  // The warmed GOCACHE (~143MB) is copied into tmpfs fresh every run and
+  // counts against --memory, hence the larger budget here.
   go: { timeoutMs: 15_000, memory: "256m", cpus: "1", pids: "128", tmpfs: "rw,exec,size=200m" },
-  // Unlike Go, memory stays at the default 128m - measured fine even for a
-  // threads+HashMap+format! snippet. Only CPU needs raising: the same
-  // snippet took ~12s at 0.5 CPU vs ~6-7s at 1 CPU (monomorphization and
-  // codegen for generics are CPU-bound, same shape as the other compiled
-  // languages above).
   rust: { timeoutMs: 15_000, memory: "128m", cpus: "1", pids: "64", tmpfs: "rw,exec,size=64m" },
-  // Swift (suspended, see EXTRA_FILES comment above) was the slowest of the
-  // compiled languages here: a program that `import Foundation`s (common -
-  // JSON, dates) took ~13s at the default 0.5 CPU / 128m, down to ~6-7s at
-  // 1 CPU / 256m. Bare-stdlib programs are much quicker (~4-5s) but there's
-  // no way to tell which a given snippet needs ahead of time, so it would
-  // need the larger budget on every run:
+  // Swift/Kotlin: suspended, see EXTRA_FILES comment above for why.
   // swift: { timeoutMs: 15_000, memory: "256m", cpus: "1", pids: "128", tmpfs: "rw,exec,size=128m" },
-  // Kotlin (suspended, see EXTRA_FILES comment above): the highest budget
-  // of any language here by a wide margin, and still only just enough - see
-  // the KOTLIN_RUN_SCRIPT comment for the measurements behind these numbers.
-  // 768m/2cpu was the measured floor before the run either OOM-kills (below
-  // ~640m) or the ~20-30s typical case blows well past a tighter timeout.
   // kotlin: { timeoutMs: 40_000, memory: "768m", cpus: "2", pids: "256", tmpfs: "rw,exec,size=128m" },
 };
 

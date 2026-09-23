@@ -3,18 +3,10 @@
  * module scope - fine server-side, but importing it from a client
  * component crashes Turbopack. This file has no such imports.
  */
-// Swift and Kotlin are deliberately left out of both arrays below for now -
-// both have working implementations preserved commented-out in sandbox.ts,
-// reactivate by adding the id back to both arrays here and uncommenting
-// every matching block there:
-//   - Swift: its image is the only one here without an Alpine/musl variant
-//     (~2.6GB vs everything else's few hundred MB at most), more VPS disk
-//     than is currently free.
-//   - Kotlin: kotlinc has an unavoidable ~20-30s cold-start cost per run,
-//     even for trivial code, in a fresh-container-per-run model - no
-//     official Docker image exists either, so sandbox.ts's version would be
-//     a locally-built one (deploy/kotlin-sandbox/Dockerfile, also already
-//     written and ready, just unused by setup-server.sh for now).
+// Swift and Kotlin are deliberately left out for now - both have working
+// implementations commented-out in sandbox.ts (Swift: image is ~2.6GB, more
+// VPS disk than is free; Kotlin: kotlinc has a ~20-30s cold-start cost per
+// run). Reactivate by adding the id back here and uncommenting sandbox.ts.
 export const SUPPORTED_LANGUAGES = ["javascript", "python", "typescript", "java", "csharp", "cpp", "c", "go", "rust", "ruby", "php"] as const;
 export type SupportedLanguage = (typeof SUPPORTED_LANGUAGES)[number];
 
@@ -68,12 +60,9 @@ export function isExecutable(language: string): language is SupportedLanguage {
   return (SUPPORTED_LANGUAGES as readonly string[]).includes(language);
 }
 
-// Languages that render live in the browser (a sandboxed iframe, see
-// buildPreviewDoc in src/lib/htmlPreview.ts) instead of running server-side
-// like SUPPORTED_LANGUAGES - free for everyone, since unlike a Docker run
-// this costs the server nothing at all. Disjoint from SUPPORTED_LANGUAGES:
-// the room UI checks this first and skips the Run-button/Pro-gate path
-// entirely for these.
+// Languages that render live in a sandboxed iframe (see htmlPreview.ts)
+// instead of running server-side - free for everyone, since it costs the
+// server nothing. Disjoint from SUPPORTED_LANGUAGES.
 export const LIVE_PREVIEW_LANGUAGES: readonly DisplayLanguage[] = ["html"];
 
 export function isLivePreviewLanguage(language: string): boolean {
