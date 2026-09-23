@@ -12,10 +12,12 @@ import {
   DISPLAY_LANGUAGES,
   defaultCodeFor,
   isExecutable,
+  isLivePreviewLanguage,
   isProLanguage,
   normalizeLanguage,
   type DisplayLanguage,
 } from "@/lib/languages";
+import { buildPreviewDoc } from "@/lib/htmlPreview";
 import SidePanel, { type ChatMessage } from "./SidePanel";
 import { recordRoomVisit } from "@/app/rooms/actions";
 import styles from "./room.module.css";
@@ -194,6 +196,11 @@ export default function RoomPage() {
   // rather than just disconnecting - see server/collab-server.mjs.
   const [roomFullReason, setRoomFullReason] = useState<string | null>(null);
   const [execution, setExecution] = useState<ExecutionState>(IDLE_EXECUTION_STATE);
+  // HTML/CSS/JS's live preview - rendered entirely client-side (see the
+  // isLivePreviewLanguage effect below), so unlike `execution` this never
+  // touches yExecution/the server: nothing here is shared room state beyond
+  // the editor text itself, which is already synced.
+  const [htmlPreviewSrc, setHtmlPreviewSrc] = useState("");
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [panelOpen, setPanelOpen] = useState(false);
   const [lastSeenChatCount, setLastSeenChatCount] = useState(0);
@@ -313,6 +320,32 @@ export default function RoomPage() {
       providerRef.current = null;
     };
   }, [editorInstance, roomId]);
+
+  // Debounced live preview for HTML/CSS/JS: re-renders from whatever's
+  // currently in the (already Yjs-synced) editor, for local edits and
+  // remote ones alike - y-monaco applies remote changes through the same
+  // Monaco model, so onDidChangeModelContent fires for both. No new synced
+  // state, no server round-trip; every client renders its own copy from the
+  // same text everyone's already looking at.
+  useEffect(() => {
+    if (!editorInstance || !isLivePreviewLanguage(execution.language)) return;
+    // Seeds the preview immediately on entering html mode (or on mount,
+    // already there) - imperatively reading Monaco's current value, not
+    // state React already has, so there's nothing to "derive during render"
+    // instead of this.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setHtmlPreviewSrc(editorInstance.getValue());
+    let debounceTimer: ReturnType<typeof setTimeout> | undefined;
+    const scheduleUpdate = () => {
+      clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => setHtmlPreviewSrc(editorInstance.getValue()), 300);
+    };
+    const disposable = editorInstance.onDidChangeModelContent(scheduleUpdate);
+    return () => {
+      disposable.dispose();
+      clearTimeout(debounceTimer);
+    };
+  }, [editorInstance, execution.language]);
 
   function handleLanguageChange(next: Language) {
     const ydoc = ydocRef.current;
@@ -585,22 +618,28 @@ export default function RoomPage() {
               </option>
             ))}
           </select>
-          <button
-            className={styles.runButton}
-            onClick={handleRun}
-            disabled={running || isViewOnly || !isExecutable(execution.language)}
-            title={
-              isViewOnly
-                ? "Read-only link - can't run code"
-                : !isExecutable(execution.language)
-                  ? `Execution isn't supported for ${execution.language} yet`
-                  : needsPro
-                    ? `Running ${execution.language} is a Pro feature - upgrade to run it`
-                    : undefined
-            }
-          >
-            {running ? "Running…" : needsPro ? "Run 🔒" : "Run"}
-          </button>
+          {isLivePreviewLanguage(execution.language) ? (
+            <span className={styles.livePreviewBadge} title="Updates automatically as the code changes">
+              ● Live preview
+            </span>
+          ) : (
+            <button
+              className={styles.runButton}
+              onClick={handleRun}
+              disabled={running || isViewOnly || !isExecutable(execution.language)}
+              title={
+                isViewOnly
+                  ? "Read-only link - can't run code"
+                  : !isExecutable(execution.language)
+                    ? `Execution isn't supported for ${execution.language} yet`
+                    : needsPro
+                      ? `Running ${execution.language} is a Pro feature - upgrade to run it`
+                      : undefined
+              }
+            >
+              {running ? "Running…" : needsPro ? "Run 🔒" : "Run"}
+            </button>
+          )}
           <button className={styles.chatToggle} onClick={toggleChatPanel}>
             Chat
             {unreadChatCount > 0 && <span className={styles.unreadBadge}>{unreadChatCount}</span>}
@@ -652,41 +691,61 @@ export default function RoomPage() {
           )}
         </div>
 
-        <div className={styles.outputWrap}>
-          <div className={styles.outputHeader}>
-            <span>Output</span>
-            {execution.requestedBy && (running || execution.result || execution.error) && (
-              <span className={styles.requestedBy}>run by {execution.requestedBy}</span>
-            )}
-            {execution.result && (
-              <span className={styles.exitCode}>
-                exit code: {execution.result.exitCode ?? "-"}
-                {execution.result.timedOut && " (timed out)"}
-              </span>
-            )}
+        {isLivePreviewLanguage(execution.language) ? (
+          <div className={styles.outputWrap}>
+            <div className={styles.outputHeader}>
+              <span>Preview</span>
+            </div>
+            {/* No allow-same-origin (opaque origin: no access to this app's
+                cookies/storage, can't navigate the top page, can't open
+                popups) and no CSP header option for srcDoc content - see
+                buildPreviewDoc for the injected <meta> CSP that covers what
+                the sandbox attribute alone doesn't (outbound network). */}
+            <iframe
+              title="Live HTML/CSS/JS preview"
+              className={styles.previewFrame}
+              sandbox="allow-scripts allow-modals"
+              referrerPolicy="no-referrer"
+              srcDoc={buildPreviewDoc(htmlPreviewSrc)}
+            />
           </div>
-          <pre className={styles.output}>
-            {running && <span className={styles.placeholder}>Running…</span>}
-            {!running && execution.error && <span className={styles.stderr}>{execution.error}</span>}
-            {!running && !execution.error && execution.result && (
-              <>
-                {execution.result.stdout}
-                {execution.result.stderr && (
-                  <span className={styles.stderr}>
-                    {execution.result.stdout ? "\n" : ""}
-                    {execution.result.stderr}
-                  </span>
-                )}
-                {!execution.result.stdout && !execution.result.stderr && (
-                  <span className={styles.placeholder}>(no output)</span>
-                )}
-              </>
-            )}
-            {!running && !execution.error && !execution.result && (
-              <span className={styles.placeholder}>Run your code to see output here.</span>
-            )}
-          </pre>
-        </div>
+        ) : (
+          <div className={styles.outputWrap}>
+            <div className={styles.outputHeader}>
+              <span>Output</span>
+              {execution.requestedBy && (running || execution.result || execution.error) && (
+                <span className={styles.requestedBy}>run by {execution.requestedBy}</span>
+              )}
+              {execution.result && (
+                <span className={styles.exitCode}>
+                  exit code: {execution.result.exitCode ?? "-"}
+                  {execution.result.timedOut && " (timed out)"}
+                </span>
+              )}
+            </div>
+            <pre className={styles.output}>
+              {running && <span className={styles.placeholder}>Running…</span>}
+              {!running && execution.error && <span className={styles.stderr}>{execution.error}</span>}
+              {!running && !execution.error && execution.result && (
+                <>
+                  {execution.result.stdout}
+                  {execution.result.stderr && (
+                    <span className={styles.stderr}>
+                      {execution.result.stdout ? "\n" : ""}
+                      {execution.result.stderr}
+                    </span>
+                  )}
+                  {!execution.result.stdout && !execution.result.stderr && (
+                    <span className={styles.placeholder}>(no output)</span>
+                  )}
+                </>
+              )}
+              {!running && !execution.error && !execution.result && (
+                <span className={styles.placeholder}>Run your code to see output here.</span>
+              )}
+            </pre>
+          </div>
+        )}
       </div>
 
       <SidePanel

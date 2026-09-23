@@ -68,6 +68,18 @@ export function isExecutable(language: string): language is SupportedLanguage {
   return (SUPPORTED_LANGUAGES as readonly string[]).includes(language);
 }
 
+// Languages that render live in the browser (a sandboxed iframe, see
+// buildPreviewDoc in src/lib/htmlPreview.ts) instead of running server-side
+// like SUPPORTED_LANGUAGES - free for everyone, since unlike a Docker run
+// this costs the server nothing at all. Disjoint from SUPPORTED_LANGUAGES:
+// the room UI checks this first and skips the Run-button/Pro-gate path
+// entirely for these.
+export const LIVE_PREVIEW_LANGUAGES: readonly DisplayLanguage[] = ["html"];
+
+export function isLivePreviewLanguage(language: string): boolean {
+  return (LIVE_PREVIEW_LANGUAGES as readonly string[]).includes(language);
+}
+
 // Seeded into a new room, and swapped in on language change only if the
 // editor still holds the previous default (see handleLanguageChange).
 const DEFAULT_CODE: Record<DisplayLanguage, string> = {
@@ -84,7 +96,7 @@ const DEFAULT_CODE: Record<DisplayLanguage, string> = {
   php: `<?php\n\necho "Hello from PHP!";`,
   swift: `print("Hello from Swift!")`,
   kotlin: `fun main() {\n    println("Hello from Kotlin!")\n}`,
-  html: `<!DOCTYPE html>\n<html>\n  <head>\n    <style>\n      body {\n        background-color: #222;\n        color: #fff;\n        font-family: sans-serif;\n      }\n    </style>\n  </head>\n  <body>\n    <h1>Hello from HTML/CSS!</h1>\n  </body>\n</html>`,
+  html: `<!DOCTYPE html>\n<html>\n  <head>\n    <style>\n      body {\n        background-color: #222;\n        color: #fff;\n        font-family: sans-serif;\n      }\n    </style>\n  </head>\n  <body>\n    <h1>Hello from HTML/CSS!</h1>\n    <button id="btn">Click me</button>\n    <script>\n      document.getElementById("btn").addEventListener("click", () => {\n        document.querySelector("h1").textContent = "Hello from JavaScript!";\n      });\n    </script>\n  </body>\n</html>`,
 };
 
 export function defaultCodeFor(language: DisplayLanguage): string {

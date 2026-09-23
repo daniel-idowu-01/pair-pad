@@ -325,6 +325,21 @@
   color: var(--muted);
 }
 
+.previewFrame {
+  flex: 1;
+  width: 100%;
+  border: none;
+  /* White, not the app's dark surface: a preview should render like a real
+     page would in a normal browser tab, not tinted by the editor's theme. */
+  background: #fff;
+}
+
+.livePreviewBadge {
+  color: var(--muted);
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
 .sidePanel {
   position: fixed;
   top: 0;
