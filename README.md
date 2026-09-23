@@ -113,14 +113,15 @@ npm run dev:all                     # Next.js on :3000 + the collab server on :1
 Open [http://localhost:3000](http://localhost:3000), click **New room**, and
 open the room URL in a second tab - edits in one appear live in the other.
 Write JavaScript or Python in the editor, pick a language from the dropdown,
-and click **Run**. TypeScript, Java, C#, C++, C, Go, Rust, Ruby and PHP also
-run, but only for Pro accounts. The `node:20-alpine` / `python:3.12-alpine` /
-`node:22-alpine` / `eclipse-temurin:21-jdk-alpine` /
+and click **Run**. TypeScript, Java, C#, C++, C, Go, Rust, Ruby, PHP and
+Swift also run, but only for Pro accounts. The `node:20-alpine` /
+`python:3.12-alpine` / `node:22-alpine` / `eclipse-temurin:21-jdk-alpine` /
 `mcr.microsoft.com/dotnet/sdk:10.0-alpine` (~800 MB) / `gcc:14` (~1.5 GB) /
 `rust:1-alpine` (~1 GB) / `ruby:3.3-alpine` (~70 MB) / `php:8.3-cli-alpine`
-(~110 MB) images are pulled automatically on first run if not already
-present, but a pull outlasts the run timeout - so the first run of each
-language will time out unless you pull ahead of time:
+(~110 MB) / `swift:5.10-jammy` (~2.6 GB - no official Alpine/musl image
+exists) images are pulled automatically on first run if not already present,
+but a pull outlasts the run timeout - so the first run of each language will
+time out unless you pull ahead of time:
 
 ```bash
 docker pull node:20-alpine
@@ -132,6 +133,7 @@ docker pull gcc:14
 docker pull rust:1-alpine
 docker pull ruby:3.3-alpine
 docker pull php:8.3-cli-alpine
+docker pull swift:5.10-jammy
 ```
 
 Go needs one more, one-time step: it's a locally-built image, not a pull -
@@ -213,14 +215,15 @@ and runs it via `docker run` in a fresh, locked-down container:
   OOM-killed (exit code 137) well before it can affect the host.
 - `--read-only` root filesystem with a small `--tmpfs /tmp` for scratch
   space - the container can't persist or tamper with anything. The tmpfs is
-  `noexec` (Docker's default), except for C, C++, Go and Rust, which have to
-  compile to a binary in /tmp and run it: there it's mounted `exec` (64m for
-  C/C++/Rust, 200m for Go's larger build cache). Verified: a fork bomb stops
-  at the PID cap and a disk-fill stops at the tmpfs size.
+  `noexec` (Docker's default), except for C, C++, Go, Rust and Swift, which
+  have to compile to a binary in /tmp and run it: there it's mounted `exec` (64m for
+  C/C++/Rust, 200m for Go's larger build cache, 128m for Swift's clang module
+  cache). Verified: a fork bomb stops at the PID cap and a disk-fill stops at
+  the tmpfs size.
 - `--cap-drop ALL --security-opt no-new-privileges` - no Linux capabilities,
   no privilege escalation inside the container.
 - A wall-clock timeout (5s - Ruby and PHP included, neither needs more; 15s
-  for Java, C#, C++, Go and Rust) enforced from both sides: our own `setTimeout`
+  for Java, C#, C++, Go, Rust and Swift) enforced from both sides: our own `setTimeout`
   force-removes the container by name (`docker rm -f`) *and* kills the
   `docker run` client process, so a hung container can't hang our server.
   Verified: an infinite loop is killed at ~5s with `timedOut: true` in the
@@ -255,7 +258,7 @@ external service.
 - `code` is capped at 20,000 characters before it's ever written to disk
   ([src/app/api/execute/route.ts](src/app/api/execute/route.ts)).
 - `language` is restricted to an allow-list (`javascript`, `python`,
-  `typescript`, `java`, `csharp`, `cpp`, `c`, `go`, `rust`, `ruby`, `php`) that maps to a fixed, known Docker image - no arbitrary image/language strings
+  `typescript`, `java`, `csharp`, `cpp`, `c`, `go`, `rust`, `ruby`, `php`, `swift`) that maps to a fixed, known Docker image - no arbitrary image/language strings
   reach `docker run`.
 - Output is capped at 100,000 characters while it's being read, not just
   truncated afterward, so a process that floods stdout can't grow our
@@ -526,7 +529,7 @@ everyone else connects fine.
 - **Auth**: GitHub OAuth via Auth.js v5 (`next-auth@beta`) - see Auth, above
 - **Execution**: direct per-run Docker containers (`node:20-alpine`,
   `python:3.12-alpine`, `node:22-alpine`, `eclipse-temurin:21-jdk-alpine`, `mcr.microsoft.com/dotnet/sdk:10.0-alpine`, `gcc:14`,
-  `rust:1-alpine`, `ruby:3.3-alpine`, `php:8.3-cli-alpine`, `pair-pad-go-sandbox:1.23-alpine` - locally built, see
+  `rust:1-alpine`, `ruby:3.3-alpine`, `php:8.3-cli-alpine`, `swift:5.10-jammy`, `pair-pad-go-sandbox:1.23-alpine` - locally built, see
   [deploy/go-sandbox/Dockerfile](deploy/go-sandbox/Dockerfile)) - see [src/lib/sandbox.ts](src/lib/sandbox.ts)
 - **Video calling**: peer-to-peer WebRTC mesh, signaled over a second
   WebSocket connection on the same collab server - see Video calling, above

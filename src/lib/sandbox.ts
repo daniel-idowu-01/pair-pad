@@ -56,6 +56,11 @@ const IMAGES: Record<SupportedLanguage, string> = {
   ruby: "ruby:3.3-alpine",
   // Interpreted, same shape as Ruby - no compiler, no writable cache.
   php: "php:8.3-cli-alpine",
+  // The full image (~2.6GB), not "-slim" - slim is a runtime-only base with
+  // no swiftc at all (confirmed: `which swiftc` comes back empty there).
+  // No official Alpine/musl image exists - Swift's musl support is still
+  // experimental - so this is Ubuntu-based like the .NET SDK and GCC images.
+  swift: "swift:5.10-jammy",
 };
 
 const FILE_NAMES: Record<SupportedLanguage, string> = {
@@ -72,6 +77,7 @@ const FILE_NAMES: Record<SupportedLanguage, string> = {
   rust: "main.rs",
   ruby: "main.rb",
   php: "main.php",
+  swift: "main.swift",
 };
 
 // `dotnet run Main.cs` isn't usable here: it restores from NuGet (no network
@@ -142,6 +148,26 @@ rustc -O main.rs -o /tmp/main
 exec /tmp/main
 `;
 
+// HOME=/tmp so swiftc's clang module cache (~/.cache/clang/ModuleCache, used
+// to build the SwiftShims/Foundation C modules) lands somewhere writable -
+// without it every compile fails outright ("Read-only file system"), even
+// for a program that imports nothing. `1>&2` on the compile step: swiftc
+// writes a generic "error: fatalError" wrapper line to stdout on ANY compile
+// failure (confirmed - separate from the real diagnostic, which already
+// goes to stderr), so without this a failed compile would leak that stray
+// line into the program's own stdout.
+// SWIFT_BACKTRACE=enable=no: a runtime crash (e.g. array-out-of-bounds)
+// otherwise triggers Swift's own backtracer, which dumps ~40 lines of raw
+// addresses to stderr (confirmed: correctly on stderr, not stdout, so this
+// isn't a correctness fix like the compile-stdout one above) before the
+// process exits with the same signal either way - not useful in a room's
+// output panel, so this disables it for a plain, short signal message.
+const SWIFT_RUN_SCRIPT = `set -e
+export HOME=/tmp SWIFT_BACKTRACE=enable=no
+(swiftc -O main.swift -o /tmp/main 1>&2)
+exec /tmp/main
+`;
+
 // Extra files written next to the user's code, per language.
 const EXTRA_FILES: Partial<Record<SupportedLanguage, Record<string, string>>> = {
   csharp: { "run.sh": CSHARP_RUN_SCRIPT },
@@ -149,6 +175,7 @@ const EXTRA_FILES: Partial<Record<SupportedLanguage, Record<string, string>>> = 
   c: { "run.sh": C_RUN_SCRIPT },
   go: { "run.sh": GO_RUN_SCRIPT },
   rust: { "run.sh": RUST_RUN_SCRIPT },
+  swift: { "run.sh": SWIFT_RUN_SCRIPT },
 };
 
 const RUN_COMMAND: Record<SupportedLanguage, string[]> = {
@@ -176,6 +203,7 @@ const RUN_COMMAND: Record<SupportedLanguage, string[]> = {
   // stdout, mixed in with the program's own output (unlike every other
   // language here) - this routes them to stderr instead, where they belong.
   php: ["php", "-d", "display_errors=stderr", "main.php"],
+  swift: ["sh", "run.sh"],
 };
 
 type Limits = {
@@ -220,6 +248,12 @@ const LIMITS: Partial<Record<SupportedLanguage, Limits>> = {
   // codegen for generics are CPU-bound, same shape as the other compiled
   // languages above).
   rust: { timeoutMs: 15_000, memory: "128m", cpus: "1", pids: "64", tmpfs: "rw,exec,size=64m" },
+  // Slowest of the compiled languages here: a program that `import
+  // Foundation`s (common - JSON, dates) took ~13s at the default 0.5 CPU /
+  // 128m, down to ~6-7s at 1 CPU / 256m. Bare-stdlib programs are much
+  // quicker (~4-5s) but there's no way to tell which a given snippet needs
+  // ahead of time, so every Swift run gets the larger budget.
+  swift: { timeoutMs: 15_000, memory: "256m", cpus: "1", pids: "128", tmpfs: "rw,exec,size=128m" },
 };
 
 const MAX_OUTPUT_BYTES = 100_000;

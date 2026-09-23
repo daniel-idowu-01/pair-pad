@@ -89,7 +89,7 @@ const PLANS = [
     tagline: "For bigger rooms and the ones you want back.",
     features: [
       "Everything in Free",
-      "Live TypeScript, Java, C#, C++, C, Go, Rust, Ruby & PHP execution",
+      "Live TypeScript, Java, C#, C++, C, Go, Rust, Ruby, PHP & Swift execution",
       "Unlimited collaborators per room",
       "View-only spectator links",
       `Unlimited saved rooms - "My rooms" history never expires`,
@@ -291,7 +291,7 @@ export default function Home() {
         <h2 className={styles.sectionTitle}>Write in anything.</h2>
         <p className={styles.langCaption}>
           Syntax highlighting for all {DISPLAY_LANGUAGES.length} of these - JavaScript and Python
-          also run for real, sandboxed, right in the room. TypeScript, Java, C#, C++, C, Go, Rust, Ruby and PHP run too, on Pro.
+          also run for real, sandboxed, right in the room. TypeScript, Java, C#, C++, C, Go, Rust, Ruby, PHP and Swift run too, on Pro.
         </p>
         <div className={styles.langGrid}>
           {DISPLAY_LANGUAGES.map((lang) => {

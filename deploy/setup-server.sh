@@ -107,6 +107,7 @@ docker pull gcc:14
 docker pull rust:1-alpine
 docker pull ruby:3.3-alpine
 docker pull php:8.3-cli-alpine
+docker pull swift:5.10-jammy
 
 # Not a plain pull like the images above - see deploy/go-sandbox/Dockerfile
 # for why Go needs a locally-built image with a pre-warmed build cache.
