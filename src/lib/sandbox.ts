@@ -51,6 +51,9 @@ const IMAGES: Record<SupportedLanguage, string> = {
   // env to compile a single stdlib-only file, so this is a stock pull like
   // Java/C#/C++/C rather than a custom build like Go.
   rust: "rust:1-alpine",
+  // Interpreted, like JavaScript/Python - no compiler, no writable cache,
+  // and the default limits below are already enough (measured).
+  ruby: "ruby:3.3-alpine",
 };
 
 const FILE_NAMES: Record<SupportedLanguage, string> = {
@@ -65,6 +68,7 @@ const FILE_NAMES: Record<SupportedLanguage, string> = {
   c: "main.c",
   go: "main.go",
   rust: "main.rs",
+  ruby: "main.rb",
 };
 
 // `dotnet run Main.cs` isn't usable here: it restores from NuGet (no network
@@ -161,6 +165,10 @@ const RUN_COMMAND: Record<SupportedLanguage, string[]> = {
   c: ["sh", "run.sh"],
   go: ["sh", "run.sh"],
   rust: ["sh", "run.sh"],
+  // No run script needed - unlike the compiled languages above, nothing
+  // here is written to disk or needs a writable cache. Same shape as
+  // javascript/python.
+  ruby: ["ruby", "main.rb"],
 };
 
 type Limits = {
