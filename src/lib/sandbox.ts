@@ -56,11 +56,17 @@ const IMAGES: Record<SupportedLanguage, string> = {
   ruby: "ruby:3.3-alpine",
   // Interpreted, same shape as Ruby - no compiler, no writable cache.
   php: "php:8.3-cli-alpine",
-  // The full image (~2.6GB), not "-slim" - slim is a runtime-only base with
-  // no swiftc at all (confirmed: `which swiftc` comes back empty there).
-  // No official Alpine/musl image exists - Swift's musl support is still
-  // experimental - so this is Ubuntu-based like the .NET SDK and GCC images.
-  swift: "swift:5.10-jammy",
+  // swift: "swift:5.10-jammy", - suspended, see languages.ts SUPPORTED_LANGUAGES
+  // comment. (The full image, not "-slim" - slim is a runtime-only base with
+  // no swiftc at all. No official Alpine/musl image exists - Swift's musl
+  // support is still experimental - so this would be Ubuntu-based like the
+  // .NET SDK and GCC images, at ~2.6GB.)
+  // kotlin: "pair-pad-kotlin-sandbox:2.0.21", - suspended, see languages.ts
+  // SUPPORTED_LANGUAGES comment. Locally built like Go: no Docker Official
+  // Image exists, and the commonly-referenced community image
+  // (zenika/kotlin) was unreliable when tested (404s, hanging pulls) - see
+  // deploy/kotlin-sandbox/Dockerfile, which installs the official JetBrains
+  // compiler on the same eclipse-temurin base Java already uses.
 };
 
 const FILE_NAMES: Record<SupportedLanguage, string> = {
@@ -77,7 +83,8 @@ const FILE_NAMES: Record<SupportedLanguage, string> = {
   rust: "main.rs",
   ruby: "main.rb",
   php: "main.php",
-  swift: "main.swift",
+  // swift: "main.swift", - suspended, see SUPPORTED_LANGUAGES in languages.ts
+  // kotlin: "main.kt", - suspended, see SUPPORTED_LANGUAGES in languages.ts
 };
 
 // `dotnet run Main.cs` isn't usable here: it restores from NuGet (no network
@@ -148,6 +155,10 @@ rustc -O main.rs -o /tmp/main
 exec /tmp/main
 `;
 
+// Swift is suspended (see SUPPORTED_LANGUAGES in languages.ts) - kept here,
+// commented out rather than deleted, since it's a working implementation
+// with two non-obvious fixes already found and verified:
+//
 // HOME=/tmp so swiftc's clang module cache (~/.cache/clang/ModuleCache, used
 // to build the SwiftShims/Foundation C modules) lands somewhere writable -
 // without it every compile fails outright ("Read-only file system"), even
@@ -162,11 +173,40 @@ exec /tmp/main
 // isn't a correctness fix like the compile-stdout one above) before the
 // process exits with the same signal either way - not useful in a room's
 // output panel, so this disables it for a plain, short signal message.
-const SWIFT_RUN_SCRIPT = `set -e
-export HOME=/tmp SWIFT_BACKTRACE=enable=no
-(swiftc -O main.swift -o /tmp/main 1>&2)
-exec /tmp/main
-`;
+//
+// const SWIFT_RUN_SCRIPT = `set -e
+// export HOME=/tmp SWIFT_BACKTRACE=enable=no
+// (swiftc -O main.swift -o /tmp/main 1>&2)
+// exec /tmp/main
+// `;
+
+// Kotlin is suspended (see SUPPORTED_LANGUAGES in languages.ts) for a
+// different reason than Swift: not resources so much as raw wall-clock
+// time. kotlinc runs on its own JVM and pays a large, largely fixed
+// per-invocation cost loading the compiler itself (measured: even a 1-line
+// hello-world took ~41-48s unoptimized) that dwarfs the cost of compiling
+// the user's actual code - a program with a genuine compile error still
+// took ~34s to fail, since the frontend has to fully spin up before it can
+// even report that. Tuning found a floor, not a fix:
+// - JAVA_OPTS with -XX:+UseSerialGC -XX:TieredStopAtLevel=1 (same trick as
+//   JAVA_RUN_COMMAND below) cut it from ~48s to ~24s.
+// - 2 CPUs helped further (~18-19s); more CPUs past that barely moved it
+//   (~17.5s at 4) - the cold-start cost isn't very parallelizable.
+// - Skipping -include-runtime (put kotlin-stdlib.jar on the classpath
+//   instead of bundling it into the output jar) saved almost nothing -
+//   confirms the compiler's own startup dominates, not jar packaging.
+// - Needs real memory headroom regardless of the -Xmx cap on its own heap:
+//   512m reliably OOM-killed it (exit 137) even for a trivial program;
+//   640-768m did not.
+// None of this gets a typical run under ~18-24s, well past every other
+// language here (worst case 15s, most well under 5s) - see the languages.ts
+// comment for the tradeoff and reactivation steps.
+//
+// const KOTLIN_RUN_SCRIPT = `set -e
+// export HOME=/tmp JAVA_OPTS="-Xmx384M -Xms64M -XX:+UseSerialGC -XX:TieredStopAtLevel=1"
+// kotlinc main.kt -include-runtime -d /tmp/main.jar
+// exec java -jar /tmp/main.jar
+// `;
 
 // Extra files written next to the user's code, per language.
 const EXTRA_FILES: Partial<Record<SupportedLanguage, Record<string, string>>> = {
@@ -175,7 +215,8 @@ const EXTRA_FILES: Partial<Record<SupportedLanguage, Record<string, string>>> = 
   c: { "run.sh": C_RUN_SCRIPT },
   go: { "run.sh": GO_RUN_SCRIPT },
   rust: { "run.sh": RUST_RUN_SCRIPT },
-  swift: { "run.sh": SWIFT_RUN_SCRIPT },
+  // swift: { "run.sh": SWIFT_RUN_SCRIPT }, - suspended, see above
+  // kotlin: { "run.sh": KOTLIN_RUN_SCRIPT }, - suspended, see above
 };
 
 const RUN_COMMAND: Record<SupportedLanguage, string[]> = {
@@ -203,7 +244,8 @@ const RUN_COMMAND: Record<SupportedLanguage, string[]> = {
   // stdout, mixed in with the program's own output (unlike every other
   // language here) - this routes them to stderr instead, where they belong.
   php: ["php", "-d", "display_errors=stderr", "main.php"],
-  swift: ["sh", "run.sh"],
+  // swift: ["sh", "run.sh"], - suspended, see EXTRA_FILES comment above
+  // kotlin: ["sh", "run.sh"], - suspended, see EXTRA_FILES comment above
 };
 
 type Limits = {
@@ -248,12 +290,19 @@ const LIMITS: Partial<Record<SupportedLanguage, Limits>> = {
   // codegen for generics are CPU-bound, same shape as the other compiled
   // languages above).
   rust: { timeoutMs: 15_000, memory: "128m", cpus: "1", pids: "64", tmpfs: "rw,exec,size=64m" },
-  // Slowest of the compiled languages here: a program that `import
-  // Foundation`s (common - JSON, dates) took ~13s at the default 0.5 CPU /
-  // 128m, down to ~6-7s at 1 CPU / 256m. Bare-stdlib programs are much
-  // quicker (~4-5s) but there's no way to tell which a given snippet needs
-  // ahead of time, so every Swift run gets the larger budget.
-  swift: { timeoutMs: 15_000, memory: "256m", cpus: "1", pids: "128", tmpfs: "rw,exec,size=128m" },
+  // Swift (suspended, see EXTRA_FILES comment above) was the slowest of the
+  // compiled languages here: a program that `import Foundation`s (common -
+  // JSON, dates) took ~13s at the default 0.5 CPU / 128m, down to ~6-7s at
+  // 1 CPU / 256m. Bare-stdlib programs are much quicker (~4-5s) but there's
+  // no way to tell which a given snippet needs ahead of time, so it would
+  // need the larger budget on every run:
+  // swift: { timeoutMs: 15_000, memory: "256m", cpus: "1", pids: "128", tmpfs: "rw,exec,size=128m" },
+  // Kotlin (suspended, see EXTRA_FILES comment above): the highest budget
+  // of any language here by a wide margin, and still only just enough - see
+  // the KOTLIN_RUN_SCRIPT comment for the measurements behind these numbers.
+  // 768m/2cpu was the measured floor before the run either OOM-kills (below
+  // ~640m) or the ~20-30s typical case blows well past a tighter timeout.
+  // kotlin: { timeoutMs: 40_000, memory: "768m", cpus: "2", pids: "256", tmpfs: "rw,exec,size=128m" },
 };
 
 const MAX_OUTPUT_BYTES = 100_000;

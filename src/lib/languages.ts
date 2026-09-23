@@ -3,12 +3,24 @@
  * module scope - fine server-side, but importing it from a client
  * component crashes Turbopack. This file has no such imports.
  */
-export const SUPPORTED_LANGUAGES = ["javascript", "python", "typescript", "java", "csharp", "cpp", "c", "go", "rust", "ruby", "php", "swift"] as const;
+// Swift and Kotlin are deliberately left out of both arrays below for now -
+// both have working implementations preserved commented-out in sandbox.ts,
+// reactivate by adding the id back to both arrays here and uncommenting
+// every matching block there:
+//   - Swift: its image is the only one here without an Alpine/musl variant
+//     (~2.6GB vs everything else's few hundred MB at most), more VPS disk
+//     than is currently free.
+//   - Kotlin: kotlinc has an unavoidable ~20-30s cold-start cost per run,
+//     even for trivial code, in a fresh-container-per-run model - no
+//     official Docker image exists either, so sandbox.ts's version would be
+//     a locally-built one (deploy/kotlin-sandbox/Dockerfile, also already
+//     written and ready, just unused by setup-server.sh for now).
+export const SUPPORTED_LANGUAGES = ["javascript", "python", "typescript", "java", "csharp", "cpp", "c", "go", "rust", "ruby", "php"] as const;
 export type SupportedLanguage = (typeof SUPPORTED_LANGUAGES)[number];
 
 // Executable languages that need an active Pro plan to run. Enforced
 // server-side in src/app/api/execute/route.ts; the room UI only mirrors it.
-export const PRO_LANGUAGES: readonly SupportedLanguage[] = ["typescript", "java", "csharp", "cpp", "c", "go", "rust", "ruby", "php", "swift"];
+export const PRO_LANGUAGES: readonly SupportedLanguage[] = ["typescript", "java", "csharp", "cpp", "c", "go", "rust", "ruby", "php"];
 
 export function isProLanguage(language: string): boolean {
   return (PRO_LANGUAGES as readonly string[]).includes(language);

@@ -107,12 +107,19 @@ docker pull gcc:14
 docker pull rust:1-alpine
 docker pull ruby:3.3-alpine
 docker pull php:8.3-cli-alpine
-docker pull swift:5.10-jammy
+# Swift and Kotlin are both suspended for now - see the README's "Swift and
+# Kotlin support both exist..." note. Uncomment once ready to reactivate:
+# docker pull swift:5.10-jammy
 
 # Not a plain pull like the images above - see deploy/go-sandbox/Dockerfile
 # for why Go needs a locally-built image with a pre-warmed build cache.
 echo "==> Building Go sandbox image"
 docker build -t pair-pad-go-sandbox:1.23-alpine deploy/go-sandbox
+
+# Kotlin is suspended (see the README note above) - its image build is ready
+# but not run here. Uncomment once ready to reactivate:
+# echo "==> Building Kotlin sandbox image"
+# docker build -t pair-pad-kotlin-sandbox:2.0.21 deploy/kotlin-sandbox
 
 echo "==> Installing systemd services"
 cp deploy/pair-pad-web.service /etc/systemd/system/
