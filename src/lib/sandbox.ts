@@ -47,6 +47,10 @@ const IMAGES: Record<SupportedLanguage, string> = {
   // deploy/go-sandbox/Dockerfile for why (a pre-warmed Go build cache baked
   // in at build time; there's no public image that has this).
   go: "pair-pad-go-sandbox:1.23-alpine",
+  // Official image. Unlike Go, plain rustc needs no writable cache or extra
+  // env to compile a single stdlib-only file, so this is a stock pull like
+  // Java/C#/C++/C rather than a custom build like Go.
+  rust: "rust:1-alpine",
 };
 
 const FILE_NAMES: Record<SupportedLanguage, string> = {
@@ -60,6 +64,7 @@ const FILE_NAMES: Record<SupportedLanguage, string> = {
   cpp: "main.cpp",
   c: "main.c",
   go: "main.go",
+  rust: "main.rs",
 };
 
 // `dotnet run Main.cs` isn't usable here: it restores from NuGet (no network
@@ -119,12 +124,24 @@ go build -o /tmp/main main.go
 exec /tmp/main
 `;
 
+// -O (not the cargo-only "--release"): rustc alone has no notion of a
+// release profile. No build cache to warm, unlike Go - a single stdlib-only
+// file compiles straight to /tmp with nothing extra configured (verified:
+// no writable $CARGO_HOME/registry needed unless pulling in external
+// crates, which the sandbox's no-network policy already rules out).
+// Diagnostics already go to stderr.
+const RUST_RUN_SCRIPT = `set -e
+rustc -O main.rs -o /tmp/main
+exec /tmp/main
+`;
+
 // Extra files written next to the user's code, per language.
 const EXTRA_FILES: Partial<Record<SupportedLanguage, Record<string, string>>> = {
   csharp: { "run.sh": CSHARP_RUN_SCRIPT },
   cpp: { "run.sh": CPP_RUN_SCRIPT },
   c: { "run.sh": C_RUN_SCRIPT },
   go: { "run.sh": GO_RUN_SCRIPT },
+  rust: { "run.sh": RUST_RUN_SCRIPT },
 };
 
 const RUN_COMMAND: Record<SupportedLanguage, string[]> = {
@@ -143,6 +160,7 @@ const RUN_COMMAND: Record<SupportedLanguage, string[]> = {
   cpp: ["sh", "run.sh"],
   c: ["sh", "run.sh"],
   go: ["sh", "run.sh"],
+  rust: ["sh", "run.sh"],
 };
 
 type Limits = {
@@ -181,6 +199,12 @@ const LIMITS: Partial<Record<SupportedLanguage, Limits>> = {
   // that. Measured: ~192m/176m OOM-kills the link step on a net/http
   // program; 256m/200m at 1 CPU runs the same program in ~5-6.5s.
   go: { timeoutMs: 15_000, memory: "256m", cpus: "1", pids: "128", tmpfs: "rw,exec,size=200m" },
+  // Unlike Go, memory stays at the default 128m - measured fine even for a
+  // threads+HashMap+format! snippet. Only CPU needs raising: the same
+  // snippet took ~12s at 0.5 CPU vs ~6-7s at 1 CPU (monomorphization and
+  // codegen for generics are CPU-bound, same shape as the other compiled
+  // languages above).
+  rust: { timeoutMs: 15_000, memory: "128m", cpus: "1", pids: "64", tmpfs: "rw,exec,size=64m" },
 };
 
 const MAX_OUTPUT_BYTES = 100_000;

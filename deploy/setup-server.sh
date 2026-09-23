@@ -104,6 +104,7 @@ docker pull node:22-alpine
 docker pull eclipse-temurin:21-jdk-alpine
 docker pull mcr.microsoft.com/dotnet/sdk:10.0-alpine
 docker pull gcc:14
+docker pull rust:1-alpine
 
 # Not a plain pull like the images above - see deploy/go-sandbox/Dockerfile
 # for why Go needs a locally-built image with a pre-warmed build cache.
