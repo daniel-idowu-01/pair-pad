@@ -347,6 +347,23 @@ export default function RoomPage() {
     };
   }, [editorInstance, execution.language]);
 
+  // KNOWN LIMITATION, not something fixable here: if two people change the
+  // language within the same sync round-trip, each independently decides
+  // "the buffer's untouched, I'll swap in my new default" and calls
+  // setValue() locally. y-monaco turns each local setValue into offset-based
+  // ytext ops; Yjs's Y.Text CRDT then has two *concurrent* full-buffer
+  // inserts to reconcile, and - correctly, per how any leaderless CRDT
+  // merges concurrent inserts - keeps both rather than letting one clobber
+  // the other, producing the two templates concatenated (verified with two
+  // real browser clients switching language at the same moment). Swapping
+  // this for a raw ytext.delete()+insert() doesn't avoid it either - same
+  // root cause either way, it's Yjs's merge semantics, not this specific
+  // API - and would reintroduce the *other*, already-fixed bug the comment
+  // below describes. Once it happens, isUntouched below can never match
+  // again for that buffer (concatenated text matches no known template),
+  // so the dropdown looks "stuck" - that's what handleResetToDefault is
+  // for: an explicit, unconditional way out that doesn't depend on
+  // fuzzy-matching the current text at all.
   function handleLanguageChange(next: Language) {
     const ydoc = ydocRef.current;
     const yExecution = yExecutionRef.current;
@@ -370,6 +387,20 @@ export default function RoomPage() {
       // the visible editor when replacing a longer snippet with a shorter one.
       editorInstance?.getModel()?.setValue(defaultCodeFor(next));
     }
+  }
+
+  // Unconditional reset, unlike the auto-swap above - confirmed first since
+  // it discards whatever's in the (shared, room-wide) buffer, template or
+  // real code, no fuzzy "does this look untouched" check involved. The
+  // deliberate escape hatch for the rare concurrent-switch corruption
+  // described above, and just a generically useful "start over" action.
+  function handleResetToDefault() {
+    if (isViewOnly || !editorInstance) return;
+    const confirmed = window.confirm(
+      `Reset the shared code to the default ${execution.language} template? This replaces what's in the editor for everyone in the room right now.`
+    );
+    if (!confirmed) return;
+    editorInstance.getModel()?.setValue(defaultCodeFor(execution.language));
   }
 
   async function handleRun() {
@@ -618,6 +649,14 @@ export default function RoomPage() {
               </option>
             ))}
           </select>
+          <button
+            className={styles.resetButton}
+            onClick={handleResetToDefault}
+            disabled={isViewOnly}
+            title={`Replace the shared code with the default ${execution.language} template`}
+          >
+            ↺ Reset
+          </button>
           {isLivePreviewLanguage(execution.language) ? (
             <span className={styles.livePreviewBadge} title="Updates automatically as the code changes">
               ● Live preview
