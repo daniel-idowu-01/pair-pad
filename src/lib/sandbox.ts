@@ -54,6 +54,8 @@ const IMAGES: Record<SupportedLanguage, string> = {
   // Interpreted, like JavaScript/Python - no compiler, no writable cache,
   // and the default limits below are already enough (measured).
   ruby: "ruby:3.3-alpine",
+  // Interpreted, same shape as Ruby - no compiler, no writable cache.
+  php: "php:8.3-cli-alpine",
 };
 
 const FILE_NAMES: Record<SupportedLanguage, string> = {
@@ -69,6 +71,7 @@ const FILE_NAMES: Record<SupportedLanguage, string> = {
   go: "main.go",
   rust: "main.rs",
   ruby: "main.rb",
+  php: "main.php",
 };
 
 // `dotnet run Main.cs` isn't usable here: it restores from NuGet (no network
@@ -169,6 +172,10 @@ const RUN_COMMAND: Record<SupportedLanguage, string[]> = {
   // here is written to disk or needs a writable cache. Same shape as
   // javascript/python.
   ruby: ["ruby", "main.rb"],
+  // display_errors=stderr: PHP CLI's default sends warnings/fatal errors to
+  // stdout, mixed in with the program's own output (unlike every other
+  // language here) - this routes them to stderr instead, where they belong.
+  php: ["php", "-d", "display_errors=stderr", "main.php"],
 };
 
 type Limits = {
