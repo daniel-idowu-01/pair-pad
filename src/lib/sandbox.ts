@@ -43,6 +43,10 @@ const IMAGES: Record<SupportedLanguage, string> = {
   // C++ toolchain, and the sandbox has no network to `apk add` one at run time.
   cpp: "gcc:14",
   c: "gcc:14",
+  // Built locally, not pulled from a registry - see
+  // deploy/go-sandbox/Dockerfile for why (a pre-warmed Go build cache baked
+  // in at build time; there's no public image that has this).
+  go: "pair-pad-go-sandbox:1.23-alpine",
 };
 
 const FILE_NAMES: Record<SupportedLanguage, string> = {
@@ -55,6 +59,7 @@ const FILE_NAMES: Record<SupportedLanguage, string> = {
   csharp: "Main.cs",
   cpp: "main.cpp",
   c: "main.c",
+  go: "main.go",
 };
 
 // `dotnet run Main.cs` isn't usable here: it restores from NuGet (no network
@@ -97,11 +102,29 @@ gcc -O2 -pipe -pthread main.c -o /tmp/main -lm
 exec /tmp/main
 `;
 
+// `go run`/`go build` need a writable GOCACHE (see
+// deploy/go-sandbox/Dockerfile). GOPROXY=off and GO111MODULE=off since
+// there's no go.mod and no network to resolve one against - stdlib-only
+// programs need neither, and this makes sure a typo'd import fails fast
+// with a normal compile error instead of hanging on a proxy lookup.
+// `go build` + exec, not `go run`: `go run` always exits 1 on a failure and
+// prints "exit status N"/"signal: killed" as text instead of propagating
+// the program's actual exit code or signal - building our own binary and
+// exec'ing it keeps exit codes and OOM kills consistent with every other
+// compiled language here.
+const GO_RUN_SCRIPT = `set -e
+export GOCACHE=/tmp/gocache GOPATH=/tmp/gopath GOPROXY=off GO111MODULE=off GOFLAGS=-mod=mod
+cp -r /opt/gocache-warm "$GOCACHE"
+go build -o /tmp/main main.go
+exec /tmp/main
+`;
+
 // Extra files written next to the user's code, per language.
 const EXTRA_FILES: Partial<Record<SupportedLanguage, Record<string, string>>> = {
   csharp: { "run.sh": CSHARP_RUN_SCRIPT },
   cpp: { "run.sh": CPP_RUN_SCRIPT },
   c: { "run.sh": C_RUN_SCRIPT },
+  go: { "run.sh": GO_RUN_SCRIPT },
 };
 
 const RUN_COMMAND: Record<SupportedLanguage, string[]> = {
@@ -119,6 +142,7 @@ const RUN_COMMAND: Record<SupportedLanguage, string[]> = {
   csharp: ["sh", "run.sh"],
   cpp: ["sh", "run.sh"],
   c: ["sh", "run.sh"],
+  go: ["sh", "run.sh"],
 };
 
 type Limits = {
@@ -151,6 +175,12 @@ const LIMITS: Partial<Record<SupportedLanguage, Limits>> = {
   // gcc on C is ~0.3s above the container's own start-up even at 0.5 CPU /
   // 128m, so C keeps the ordinary limits and only needs the exec tmpfs.
   c: { ...DEFAULT_LIMITS, tmpfs: "rw,exec,size=64m" },
+  // The warmed GOCACHE is ~143MB, copied fresh into tmpfs on every run
+  // (nothing persists between runs - see go-sandbox/Dockerfile); tmpfs
+  // counts against --memory on Linux, so both need real headroom above
+  // that. Measured: ~192m/176m OOM-kills the link step on a net/http
+  // program; 256m/200m at 1 CPU runs the same program in ~5-6.5s.
+  go: { timeoutMs: 15_000, memory: "256m", cpus: "1", pids: "128", tmpfs: "rw,exec,size=200m" },
 };
 
 const MAX_OUTPUT_BYTES = 100_000;

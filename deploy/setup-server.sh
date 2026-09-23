@@ -105,6 +105,11 @@ docker pull eclipse-temurin:21-jdk-alpine
 docker pull mcr.microsoft.com/dotnet/sdk:10.0-alpine
 docker pull gcc:14
 
+# Not a plain pull like the images above - see deploy/go-sandbox/Dockerfile
+# for why Go needs a locally-built image with a pre-warmed build cache.
+echo "==> Building Go sandbox image"
+docker build -t pair-pad-go-sandbox:1.23-alpine deploy/go-sandbox
+
 echo "==> Installing systemd services"
 cp deploy/pair-pad-web.service /etc/systemd/system/
 cp deploy/pair-pad-collab.service /etc/systemd/system/
