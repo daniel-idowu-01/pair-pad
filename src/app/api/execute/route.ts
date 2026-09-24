@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { auth } from "@/auth";
+import { isProLanguage } from "@/lib/languages";
 import { checkRateLimit } from "@/lib/rateLimit";
 import { executeCode, SUPPORTED_LANGUAGES, SupportedLanguage } from "@/lib/sandbox";
 
@@ -50,6 +52,24 @@ export async function POST(req: NextRequest) {
       { error: `\`language\` must be one of: ${SUPPORTED_LANGUAGES.join(", ")}.` },
       { status: 400 }
     );
+  }
+
+  // Free languages stay open to anonymous visitors; only Pro ones need a
+  // session, so the common path doesn't pay for an auth lookup.
+  if (isProLanguage(language)) {
+    const session = await auth();
+    if (!session?.user?.id) {
+      return NextResponse.json(
+        { error: `Running ${language} is a Pro feature. Sign in with a Pro account.` },
+        { status: 401 }
+      );
+    }
+    if (session.user.plan !== "pro") {
+      return NextResponse.json(
+        { error: `Running ${language} is a Pro feature. Upgrade to run it.` },
+        { status: 403 }
+      );
+    }
   }
 
   try {

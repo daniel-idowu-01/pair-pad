@@ -8,7 +8,16 @@ import * as Y from "yjs";
 import { WebsocketProvider } from "y-websocket";
 import type { editor as MonacoEditorNS } from "monaco-editor";
 import { colorForSeed, identityFromSeed, type UserIdentity } from "@/lib/identity";
-import { DISPLAY_LANGUAGES, defaultCodeFor, isExecutable, type DisplayLanguage } from "@/lib/languages";
+import {
+  DISPLAY_LANGUAGES,
+  defaultCodeFor,
+  isExecutable,
+  isLivePreviewLanguage,
+  isProLanguage,
+  normalizeLanguage,
+  type DisplayLanguage,
+} from "@/lib/languages";
+import { buildPreviewDoc } from "@/lib/htmlPreview";
 import SidePanel, { type ChatMessage } from "./SidePanel";
 import { recordRoomVisit } from "@/app/rooms/actions";
 import styles from "./room.module.css";
@@ -24,7 +33,14 @@ type ExecuteResponse = {
   exitCode: number | null;
   signal: string | null;
   timedOut: boolean;
+  durationMs: number;
 };
+
+// "820ms" below 1s (where the extra precision is the useful part), "4.3s"
+// above it (where nobody needs millisecond precision).
+function formatDuration(ms: number): string {
+  return ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`;
+}
 
 // Shared across every client in the room via a Y.Map on the same document
 // used for the code - running, the result, and who ran it all broadcast for
@@ -49,7 +65,8 @@ const IDLE_EXECUTION_STATE: ExecutionState = {
 function readExecutionState(map: Y.Map<unknown>): ExecutionState {
   return {
     status: (map.get("status") as ExecutionState["status"]) ?? "idle",
-    language: (map.get("language") as Language) ?? DEFAULT_LANGUAGE,
+    // A room saved before a language was removed can still hold its old id.
+    language: normalizeLanguage(map.get("language")) ?? DEFAULT_LANGUAGE,
     result: (map.get("result") as ExecuteResponse) ?? null,
     error: (map.get("error") as string) ?? null,
     requestedBy: (map.get("requestedBy") as string) ?? null,
@@ -83,10 +100,6 @@ export default function RoomPage() {
     (window as unknown as { MonacoEnvironment: { getWorker: (workerId: string, label: string) => Worker } }).MonacoEnvironment = {
       getWorker: (_workerId, label) => {
         switch (label) {
-          case "json":
-            return new Worker(new URL("monaco-editor/language/json/json.worker.js", import.meta.url), {
-              type: "module",
-            });
           case "css":
           case "scss":
           case "less":
@@ -190,6 +203,8 @@ export default function RoomPage() {
   // rather than just disconnecting - see server/collab-server.mjs.
   const [roomFullReason, setRoomFullReason] = useState<string | null>(null);
   const [execution, setExecution] = useState<ExecutionState>(IDLE_EXECUTION_STATE);
+  // HTML/CSS/JS's live preview - client-side only, never touches yExecution.
+  const [htmlPreviewSrc, setHtmlPreviewSrc] = useState("");
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [panelOpen, setPanelOpen] = useState(false);
   const [lastSeenChatCount, setLastSeenChatCount] = useState(0);
@@ -310,6 +325,32 @@ export default function RoomPage() {
     };
   }, [editorInstance, roomId]);
 
+  // Debounced live preview for HTML/CSS/JS: reads from the same Yjs-synced
+  // Monaco model everyone's editing, for local and remote edits alike.
+  useEffect(() => {
+    if (!editorInstance || !isLivePreviewLanguage(execution.language)) return;
+    // Seeds immediately on entering html mode, not just on future edits.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setHtmlPreviewSrc(editorInstance.getValue());
+    let debounceTimer: ReturnType<typeof setTimeout> | undefined;
+    const scheduleUpdate = () => {
+      clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => setHtmlPreviewSrc(editorInstance.getValue()), 300);
+    };
+    const disposable = editorInstance.onDidChangeModelContent(scheduleUpdate);
+    return () => {
+      disposable.dispose();
+      clearTimeout(debounceTimer);
+    };
+  }, [editorInstance, execution.language]);
+
+  // KNOWN LIMITATION: if two people change the language at nearly the same
+  // moment, each locally swaps in their own new default, and Yjs's CRDT -
+  // correctly, per how concurrent inserts merge - can keep both instead of
+  // one clobbering the other, concatenating the two templates (verified
+  // with two real clients). Once that happens isUntouched below can never
+  // match again, so the dropdown looks stuck - handleResetToDefault is the
+  // unconditional way out.
   function handleLanguageChange(next: Language) {
     const ydoc = ydocRef.current;
     const yExecution = yExecutionRef.current;
@@ -335,10 +376,29 @@ export default function RoomPage() {
     }
   }
 
+  // Unconditional, unlike the auto-swap above - no "does this look
+  // untouched" check, just a confirm and a full replace. The escape hatch
+  // for the corruption described above.
+  function handleResetToDefault() {
+    if (isViewOnly || !editorInstance) return;
+    const confirmed = window.confirm(
+      `Reset the shared code to the default ${execution.language} template? This replaces what's in the editor for everyone in the room right now.`
+    );
+    if (!confirmed) return;
+    editorInstance.getModel()?.setValue(defaultCodeFor(execution.language));
+  }
+
   async function handleRun() {
     const ydoc = ydocRef.current;
     const yExecution = yExecutionRef.current;
     if (!ydoc || !yExecution || !identity || isViewOnly || !isExecutable(execution.language)) return;
+
+    // Handled before touching yExecution: that state is shared, so a free
+    // user's rejected run would otherwise show an error to the whole room.
+    if (needsPro) {
+      handleUpgrade();
+      return;
+    }
 
     ydoc.transact(() => {
       yExecution.set("status", "running");
@@ -427,6 +487,10 @@ export default function RoomPage() {
   }
 
   const running = execution.status === "running";
+  // Whoever clicks Run needs Pro for a Pro language, not the room's host.
+  // Not flagged while the session is still loading, so a Pro user doesn't
+  // see the lock flash on page load.
+  const needsPro = isProLanguage(execution.language) && !isPro && sessionStatus !== "loading";
   const activeUsers = identity ? [identity, ...Object.values(remoteUsers)] : Object.values(remoteUsers);
 
   return (
@@ -571,19 +635,35 @@ export default function RoomPage() {
             ))}
           </select>
           <button
-            className={styles.runButton}
-            onClick={handleRun}
-            disabled={running || isViewOnly || !isExecutable(execution.language)}
-            title={
-              isViewOnly
-                ? "Read-only link - can't run code"
-                : !isExecutable(execution.language)
-                  ? `Execution isn't supported for ${execution.language} yet`
-                  : undefined
-            }
+            className={styles.resetButton}
+            onClick={handleResetToDefault}
+            disabled={isViewOnly}
+            title={`Replace the shared code with the default ${execution.language} template`}
           >
-            {running ? "Running…" : "Run"}
+            ↺ Reset
           </button>
+          {isLivePreviewLanguage(execution.language) ? (
+            <span className={styles.livePreviewBadge} title="Updates automatically as the code changes">
+              ● Live preview
+            </span>
+          ) : (
+            <button
+              className={styles.runButton}
+              onClick={handleRun}
+              disabled={running || isViewOnly || !isExecutable(execution.language)}
+              title={
+                isViewOnly
+                  ? "Read-only link - can't run code"
+                  : !isExecutable(execution.language)
+                    ? `Execution isn't supported for ${execution.language} yet`
+                    : needsPro
+                      ? `Running ${execution.language} is a Pro feature - upgrade to run it`
+                      : undefined
+              }
+            >
+              {running ? "Running…" : needsPro ? "Run 🔒" : "Run"}
+            </button>
+          )}
           <button className={styles.chatToggle} onClick={toggleChatPanel}>
             Chat
             {unreadChatCount > 0 && <span className={styles.unreadBadge}>{unreadChatCount}</span>}
@@ -615,7 +695,7 @@ export default function RoomPage() {
         </div>
       </header>
 
-      <div className={styles.body}>
+      <div className={isLivePreviewLanguage(execution.language) ? `${styles.body} ${styles.bodyPreview}` : styles.body}>
         <div className={styles.editorWrap}>
           {monacoReady ? (
             <Editor
@@ -635,41 +715,59 @@ export default function RoomPage() {
           )}
         </div>
 
-        <div className={styles.outputWrap}>
-          <div className={styles.outputHeader}>
-            <span>Output</span>
-            {execution.requestedBy && (running || execution.result || execution.error) && (
-              <span className={styles.requestedBy}>run by {execution.requestedBy}</span>
-            )}
-            {execution.result && (
-              <span className={styles.exitCode}>
-                exit code: {execution.result.exitCode ?? "-"}
-                {execution.result.timedOut && " (timed out)"}
-              </span>
-            )}
+        {isLivePreviewLanguage(execution.language) ? (
+          <div className={`${styles.outputWrap} ${styles.previewWrap}`}>
+            <div className={styles.outputHeader}>
+              <span>Preview</span>
+            </div>
+            {/* See htmlPreview.ts for the sandbox/CSP isolation this relies on. */}
+            <iframe
+              title="Live HTML/CSS/JS preview"
+              className={styles.previewFrame}
+              sandbox="allow-scripts allow-modals"
+              referrerPolicy="no-referrer"
+              srcDoc={buildPreviewDoc(htmlPreviewSrc)}
+            />
           </div>
-          <pre className={styles.output}>
-            {running && <span className={styles.placeholder}>Running…</span>}
-            {!running && execution.error && <span className={styles.stderr}>{execution.error}</span>}
-            {!running && !execution.error && execution.result && (
-              <>
-                {execution.result.stdout}
-                {execution.result.stderr && (
-                  <span className={styles.stderr}>
-                    {execution.result.stdout ? "\n" : ""}
-                    {execution.result.stderr}
-                  </span>
-                )}
-                {!execution.result.stdout && !execution.result.stderr && (
-                  <span className={styles.placeholder}>(no output)</span>
-                )}
-              </>
-            )}
-            {!running && !execution.error && !execution.result && (
-              <span className={styles.placeholder}>Run your code to see output here.</span>
-            )}
-          </pre>
-        </div>
+        ) : (
+          <div className={styles.outputWrap}>
+            <div className={styles.outputHeader}>
+              <span>Output</span>
+              {execution.requestedBy && (running || execution.result || execution.error) && (
+                <span className={styles.requestedBy}>run by {execution.requestedBy}</span>
+              )}
+              {execution.result && (
+                <span className={styles.exitCode}>
+                  exit code: {execution.result.exitCode ?? "-"}
+                  {execution.result.timedOut && " (timed out)"}
+                  {" · "}
+                  {formatDuration(execution.result.durationMs)}
+                </span>
+              )}
+            </div>
+            <pre className={styles.output}>
+              {running && <span className={styles.placeholder}>Running…</span>}
+              {!running && execution.error && <span className={styles.stderr}>{execution.error}</span>}
+              {!running && !execution.error && execution.result && (
+                <>
+                  {execution.result.stdout}
+                  {execution.result.stderr && (
+                    <span className={styles.stderr}>
+                      {execution.result.stdout ? "\n" : ""}
+                      {execution.result.stderr}
+                    </span>
+                  )}
+                  {!execution.result.stdout && !execution.result.stderr && (
+                    <span className={styles.placeholder}>(no output)</span>
+                  )}
+                </>
+              )}
+              {!running && !execution.error && !execution.result && (
+                <span className={styles.placeholder}>Run your code to see output here.</span>
+              )}
+            </pre>
+          </div>
+        )}
       </div>
 
       <SidePanel
