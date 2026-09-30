@@ -2,10 +2,17 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { isProLanguage } from "@/lib/languages";
 import { checkRateLimit } from "@/lib/rateLimit";
-import { executeCode, SUPPORTED_LANGUAGES, SupportedLanguage } from "@/lib/sandbox";
+import {
+  executeCode,
+  SUPPORTED_LANGUAGES,
+  SupportedLanguage,
+} from "@/lib/sandbox";
 
 const MAX_CODE_LENGTH = 20_000;
-const RATE_LIMIT = { limit: 10, windowMs: 60_000 }; // 10 runs / minute / client
+const RATE_LIMIT = {
+  limit: Number(process.env.RATE_LIMIT_MAX) || 10,
+  windowMs: 60_000,
+};
 
 function getClientKey(req: NextRequest): string {
   const forwardedFor = req.headers.get("x-forwarded-for");
@@ -21,8 +28,10 @@ export async function POST(req: NextRequest) {
       { error: "Rate limit exceeded. Please wait before running code again." },
       {
         status: 429,
-        headers: { "Retry-After": String(Math.ceil(rateLimit.retryAfterMs / 1000)) },
-      }
+        headers: {
+          "Retry-After": String(Math.ceil(rateLimit.retryAfterMs / 1000)),
+        },
+      },
     );
   }
 
@@ -33,15 +42,23 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
   }
 
-  const { code, language } = (body ?? {}) as { code?: unknown; language?: unknown };
+  const { code, language } = (body ?? {}) as {
+    code?: unknown;
+    language?: unknown;
+  };
 
   if (typeof code !== "string" || code.length === 0) {
-    return NextResponse.json({ error: "`code` must be a non-empty string." }, { status: 400 });
+    return NextResponse.json(
+      { error: "`code` must be a non-empty string." },
+      { status: 400 },
+    );
   }
   if (code.length > MAX_CODE_LENGTH) {
     return NextResponse.json(
-      { error: `\`code\` exceeds maximum length of ${MAX_CODE_LENGTH} characters.` },
-      { status: 400 }
+      {
+        error: `\`code\` exceeds maximum length of ${MAX_CODE_LENGTH} characters.`,
+      },
+      { status: 400 },
     );
   }
   if (
@@ -49,8 +66,10 @@ export async function POST(req: NextRequest) {
     !SUPPORTED_LANGUAGES.includes(language as SupportedLanguage)
   ) {
     return NextResponse.json(
-      { error: `\`language\` must be one of: ${SUPPORTED_LANGUAGES.join(", ")}.` },
-      { status: 400 }
+      {
+        error: `\`language\` must be one of: ${SUPPORTED_LANGUAGES.join(", ")}.`,
+      },
+      { status: 400 },
     );
   }
 
@@ -60,14 +79,16 @@ export async function POST(req: NextRequest) {
     const session = await auth();
     if (!session?.user?.id) {
       return NextResponse.json(
-        { error: `Running ${language} is a Pro feature. Sign in with a Pro account.` },
-        { status: 401 }
+        {
+          error: `Running ${language} is a Pro feature. Sign in with a Pro account.`,
+        },
+        { status: 401 },
       );
     }
     if (session.user.plan !== "pro") {
       return NextResponse.json(
         { error: `Running ${language} is a Pro feature. Upgrade to run it.` },
-        { status: 403 }
+        { status: 403 },
       );
     }
   }
@@ -79,7 +100,7 @@ export async function POST(req: NextRequest) {
     console.error("Code execution failed:", err);
     return NextResponse.json(
       { error: "Code execution failed. Please try again." },
-      { status: 502 }
+      { status: 502 },
     );
   }
 }
