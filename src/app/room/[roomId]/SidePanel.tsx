@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { UserIdentity } from "@/lib/identity";
 import { useWebRTCMesh } from "./useWebRTCMesh";
+import { trackEvent } from "./actions";
 import styles from "./room.module.css";
 
 export type ChatMessage = {
@@ -166,7 +167,10 @@ export default function SidePanel({ open, onClose, roomId, identity, messages, o
             <button
               type="button"
               className={styles.modalPrimaryButton}
-              onClick={() => setJoinedVideo(true)}
+              onClick={() => {
+                setJoinedVideo(true);
+                trackEvent("video_call_joined", roomId).catch(() => {});
+              }}
               disabled={!identity}
               title={identity ? undefined : "Pick a name first"}
             >

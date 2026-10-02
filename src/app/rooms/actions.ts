@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { auth } from "@/auth";
+import { logEvent } from "@/lib/analytics";
 import { getDocumentsCollection, getRoomsCollection } from "@/lib/mongo";
 
 // Records/refreshes this room in the visitor's "My rooms" history - not
@@ -53,6 +54,7 @@ export async function deleteRoomHistory(roomId: string) {
       rooms.deleteOne({ _id: `${userId}:${roomId}` }),
       documents.deleteOne({ _id: roomId }),
     ]);
+    logEvent("room_history_deleted", { roomId, userId, userName: session.user?.name ?? null }).catch(() => {});
     revalidatePath("/rooms");
   } catch (err) {
     console.error(`Failed to delete room "${roomId}":`, err);

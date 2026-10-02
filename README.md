@@ -371,6 +371,36 @@ still live): the sign-in redirect reaches `github.com`'s OAuth authorize
 page with the correct client id, callback URL
 (`/api/auth/callback/github`), and scopes.
 
+## Admin / usage analytics
+
+A `/admin` page tracks how the app actually gets used - room joins, code runs
+(by language, exit code, duration), language switches, chat activity, video
+calls, sign-ins, and Pro checkout/activation/cancellation - without ever
+storing what anyone actually typed. See
+[src/lib/analytics.ts](src/lib/analytics.ts) for the exact event list: each
+one records that an action happened (room, user if known, a few small
+non-sensitive fields like language or message length), never chat text,
+submitted source code, or execution output. That's a deliberate line, not an
+oversight - this is a tool people use to share real code and real
+conversation, and the tracking shouldn't be able to read either.
+
+Events land in a new MongoDB `events` collection
+([src/lib/mongo.ts](src/lib/mongo.ts)), written via a small `logEvent()`
+helper that never throws - like room history, analytics is a nice-to-have,
+not something that should be able to break running code or joining a room.
+Client-triggered events (language change, chat sent, etc.) go through a
+rate-limited Server Action
+([src/app/room/[roomId]/actions.ts](<src/app/room/[roomId]/actions.ts>))
+that only accepts a fixed allowlist of event types - a visitor's own browser
+can report "I joined a room," never "a Pro subscription was activated."
+
+Access to `/admin` is an env-var email allowlist
+(`ADMIN_EMAILS=you@example.com,other@example.com` in `.env.local`), checked
+against the signed-in GitHub account's email - there's no broader role
+system in this app otherwise (`src/lib/billing.ts` only distinguishes
+free/pro). A non-admin visitor (including a signed-out one) gets a plain
+404, not a "you're not allowed" page that confirms the route exists.
+
 ## Presence (multiplayer cursors)
 
 **Identity today is name-based, not account-based.** The first time an
@@ -549,5 +579,7 @@ everyone else connects fine.
   [deploy/go-sandbox/Dockerfile](deploy/go-sandbox/Dockerfile)) - see [src/lib/sandbox.ts](src/lib/sandbox.ts)
 - **Video calling**: peer-to-peer WebRTC mesh, signaled over a second
   WebSocket connection on the same collab server - see Video calling, above
+- **Admin/analytics**: usage events in a MongoDB `events` collection, an
+  env-var email allowlist for `/admin` - see Admin / usage analytics, above
 
 Deployment lands in a later milestone.
