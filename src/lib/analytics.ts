@@ -22,6 +22,8 @@ export const EVENT_TYPES = [
   "pro_deactivated",
   "pro_past_due",
   "room_history_deleted",
+  "admin_login_succeeded",
+  "admin_login_failed",
 ] as const;
 
 export type EventType = (typeof EVENT_TYPES)[number];

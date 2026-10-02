@@ -394,12 +394,21 @@ rate-limited Server Action
 that only accepts a fixed allowlist of event types - a visitor's own browser
 can report "I joined a room," never "a Pro subscription was activated."
 
-Access to `/admin` is an env-var email allowlist
-(`ADMIN_EMAILS=you@example.com,other@example.com` in `.env.local`), checked
-against the signed-in GitHub account's email - there's no broader role
-system in this app otherwise (`src/lib/billing.ts` only distinguishes
-free/pro). A non-admin visitor (including a signed-out one) gets a plain
-404, not a "you're not allowed" page that confirms the route exists.
+Access to `/admin` is a single shared secret (`ADMIN_SECRET` in
+`.env.local`, generated the same way as `AUTH_SECRET`), not a GitHub
+account - entered at `/admin/login`, not through sign-in. The secret itself
+never reaches the browser: logging in issues a signed, 24-hour session
+token (an HMAC over an issued-at timestamp, keyed by `ADMIN_SECRET`) in an
+httpOnly cookie, so a leaked cookie expires rather than handing over the
+real secret. Login attempts are rate-limited (5 per 15 minutes per IP, see
+[src/app/admin/login/actions.ts](src/app/admin/login/actions.ts)) and
+compared with `crypto.timingSafeEqual` over fixed-length hashes rather than
+the raw strings - a key-only gate is exactly the kind of thing that gets
+brute-forced if the comparison leaks timing information or nothing stands
+between a wrong guess and the next one. Failed attempts are logged with the
+source IP (the one deliberate exception to the metadata-only policy above -
+this is a security signal, not user content) so repeated brute-force
+attempts are visible in `/admin` itself.
 
 ## Presence (multiplayer cursors)
 

@@ -1,8 +1,9 @@
-import { notFound } from "next/navigation";
-import { auth } from "@/auth";
-import { isAdminEmail } from "@/lib/admin";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { ADMIN_SESSION_COOKIE, isValidAdminSessionToken } from "@/lib/admin";
 import { loadAdminStats, loadRecentEvents } from "@/lib/adminStats";
 import { EVENT_TYPES } from "@/lib/analytics";
+import { adminLogout } from "./login/actions";
 import styles from "./admin.module.css";
 
 function formatDuration(ms: number): string {
@@ -23,12 +24,8 @@ export default async function AdminPage({
 }: {
   searchParams: Promise<{ type?: string; room?: string }>;
 }) {
-  // Not a redirect/403 - a non-admin (signed out or signed in but not
-  // allowlisted) gets the same 404 as a route that doesn't exist, rather
-  // than a page that confirms "there's an admin area, you're just not on
-  // the list."
-  const session = await auth();
-  if (!isAdminEmail(session?.user?.email)) notFound();
+  const store = await cookies();
+  if (!isValidAdminSessionToken(store.get(ADMIN_SESSION_COOKIE)?.value)) redirect("/admin/login");
 
   const { type, room } = await searchParams;
 
@@ -45,7 +42,14 @@ export default async function AdminPage({
   return (
     <div className={styles.container}>
       <div className={styles.header}>
-        <h1 className={styles.title}>Admin</h1>
+        <div className={styles.headerRow}>
+          <h1 className={styles.title}>Admin</h1>
+          <form action={adminLogout}>
+            <button type="submit" className={styles.filterClear}>
+              Log out
+            </button>
+          </form>
+        </div>
         <p className={styles.subtitle}>
           Usage activity only - no chat text, no submitted code, no execution output. See
           src/lib/analytics.ts for exactly what each event records.

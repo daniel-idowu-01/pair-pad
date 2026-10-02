@@ -15,6 +15,13 @@
   gap: 0.35rem;
 }
 
+.headerRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
 .title {
   font-size: 1.5rem;
   font-weight: 700;
@@ -127,9 +134,34 @@
 }
 
 .filterClear {
+  background: none;
+  border: none;
   color: var(--muted);
   font-size: 0.8rem;
   text-decoration: underline;
+  cursor: pointer;
+  padding: 0;
+}
+
+.loginContainer {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem 1.5rem;
+}
+
+.loginCard {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 100%;
+  max-width: 320px;
+}
+
+.loginError {
+  color: #ef4444;
+  font-size: 0.8rem;
 }
 
 @media (max-width: 640px) {
