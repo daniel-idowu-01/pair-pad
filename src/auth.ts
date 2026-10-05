@@ -1,6 +1,7 @@
 import NextAuth from "next-auth";
 import GitHub from "next-auth/providers/github";
 import { getUserPlan } from "@/lib/billing";
+import { logEvent } from "@/lib/analytics";
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   providers: [GitHub],
@@ -16,6 +17,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         session.user.plan = await getUserPlan(token.sub);
       }
       return session;
+    },
+  },
+  events: {
+    // Fires once per actual sign-in, unlike the session callback above
+    // (which runs on every session check) - the right place to count
+    // sign-ins without massively over-counting.
+    async signIn({ user }) {
+      if (user.id) await logEvent("signed_in", { userId: user.id, userName: user.name ?? null });
     },
   },
 });

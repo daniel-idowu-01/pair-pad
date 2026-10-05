@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { activatePro, deactivatePro, getUserIdByCustomerCode, markPastDue } from "@/lib/billing";
+import { logEvent } from "@/lib/analytics";
 import { verifyWebhookSignature } from "@/lib/paystack";
 
 // Paystack retries on any non-2xx response, so once the signature is valid
@@ -47,6 +48,7 @@ export async function POST(req: NextRequest) {
             subscriptionCode: data?.subscription_code ?? null,
             currentPeriodEnd: data?.next_payment_date ? new Date(data.next_payment_date) : null,
           });
+          logEvent("pro_activated", { userId }).catch(() => {});
         } else {
           console.error(`Paystack ${event}: no userId could be resolved for customer ${customerCode}`);
         }
@@ -54,12 +56,18 @@ export async function POST(req: NextRequest) {
       }
       case "subscription.disable": {
         const userId = customerCode ? await getUserIdByCustomerCode(customerCode) : null;
-        if (userId) await deactivatePro(userId);
+        if (userId) {
+          await deactivatePro(userId);
+          logEvent("pro_deactivated", { userId }).catch(() => {});
+        }
         break;
       }
       case "invoice.payment_failed": {
         const userId = customerCode ? await getUserIdByCustomerCode(customerCode) : null;
-        if (userId) await markPastDue(userId);
+        if (userId) {
+          await markPastDue(userId);
+          logEvent("pro_past_due", { userId }).catch(() => {});
+        }
         break;
       }
       default:

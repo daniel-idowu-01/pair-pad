@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import type { Session } from "next-auth";
 import { auth } from "@/auth";
+import { logEvent } from "@/lib/analytics";
 import { isProLanguage } from "@/lib/languages";
 import { checkRateLimit } from "@/lib/rateLimit";
 import {
@@ -42,9 +44,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
   }
 
-  const { code, language } = (body ?? {}) as {
+  const { code, language, roomId } = (body ?? {}) as {
     code?: unknown;
     language?: unknown;
+    roomId?: unknown;
   };
 
   if (typeof code !== "string" || code.length === 0) {
@@ -74,9 +77,13 @@ export async function POST(req: NextRequest) {
   }
 
   // Free languages stay open to anonymous visitors; only Pro ones need a
-  // session, so the common path doesn't pay for an auth lookup.
+  // session, so the common path doesn't pay for an auth lookup. That means
+  // code_run events below only carry a userId for Pro-language runs - this
+  // session isn't re-fetched just for analytics, since auth() here means a
+  // Mongo round-trip (see auth.ts), the exact cost this avoids.
+  let session: Session | null = null;
   if (isProLanguage(language)) {
-    const session = await auth();
+    session = await auth();
     if (!session?.user?.id) {
       return NextResponse.json(
         {
@@ -95,6 +102,17 @@ export async function POST(req: NextRequest) {
 
   try {
     const result = await executeCode(language as SupportedLanguage, code);
+    logEvent("code_run", {
+      roomId: typeof roomId === "string" ? roomId : null,
+      userId: session?.user?.id ?? null,
+      userName: session?.user?.name ?? null,
+      metadata: {
+        language,
+        exitCode: result.exitCode,
+        timedOut: result.timedOut,
+        durationMs: result.durationMs,
+      },
+    }).catch(() => {});
     return NextResponse.json(result);
   } catch (err) {
     console.error("Code execution failed:", err);

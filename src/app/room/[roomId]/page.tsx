@@ -20,6 +20,7 @@ import {
 import { buildPreviewDoc } from "@/lib/htmlPreview";
 import SidePanel, { type ChatMessage } from "./SidePanel";
 import { recordRoomVisit } from "@/app/rooms/actions";
+import { trackEvent } from "./actions";
 import styles from "./room.module.css";
 
 type Language = DisplayLanguage;
@@ -195,6 +196,14 @@ export default function RoomPage() {
     if (userId && roomId) recordRoomVisit(roomId).catch(() => {});
   }, [userId, roomId]);
 
+  // Unlike recordRoomVisit above, fires for every visitor including
+  // anonymous ones - this is the only signal the admin page has for how
+  // many people actually land in a room, not just signed-in "My rooms" use.
+  useEffect(() => {
+    if (roomId) trackEvent("room_joined", roomId, { isViewOnly }).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roomId]);
+
   const [remoteUsers, setRemoteUsers] = useState<Record<number, UserIdentity>>({});
   const [copied, setCopied] = useState(false);
   const [copiedViewLink, setCopiedViewLink] = useState(false);
@@ -367,6 +376,7 @@ export default function RoomPage() {
     const isUntouched = currentText.length === 0 || currentText === normalize(defaultCodeFor(previousLanguage));
 
     ydoc.transact(() => yExecution.set("language", next));
+    trackEvent("language_changed", roomId, { from: previousLanguage, to: next }).catch(() => {});
 
     if (isUntouched) {
       // Via Monaco's model API, not ytext.delete()+insert() directly - the
@@ -386,6 +396,7 @@ export default function RoomPage() {
     );
     if (!confirmed) return;
     editorInstance.getModel()?.setValue(defaultCodeFor(execution.language));
+    trackEvent("code_reset", roomId, { language: execution.language }).catch(() => {});
   }
 
   async function handleRun() {
@@ -413,7 +424,7 @@ export default function RoomPage() {
       const res = await fetch("/api/execute", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code, language }),
+        body: JSON.stringify({ code, language, roomId }),
       });
       const data = await res.json();
       ydoc.transact(() => {
@@ -447,6 +458,8 @@ export default function RoomPage() {
       ts: Date.now(),
     };
     ydoc.transact(() => yChat.push([message]));
+    // Length only, never the text itself - see src/lib/analytics.ts.
+    trackEvent("chat_message_sent", roomId, { messageLength: trimmed.length }).catch(() => {});
   }
 
   async function handleCopyLink() {
@@ -481,6 +494,7 @@ export default function RoomPage() {
       await navigator.clipboard.writeText(url.toString());
       setCopiedViewLink(true);
       setTimeout(() => setCopiedViewLink(false), 1500);
+      trackEvent("spectator_link_copied", roomId).catch(() => {});
     } catch {
       // Same as handleCopyLink above - no fallback worth the complexity here.
     }

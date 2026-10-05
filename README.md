@@ -371,6 +371,45 @@ still live): the sign-in redirect reaches `github.com`'s OAuth authorize
 page with the correct client id, callback URL
 (`/api/auth/callback/github`), and scopes.
 
+## Admin / usage analytics
+
+A `/admin` page tracks how the app actually gets used - room joins, code runs
+(by language, exit code, duration), language switches, chat activity, video
+calls, sign-ins, and Pro checkout/activation/cancellation - without ever
+storing what anyone actually typed. See
+[src/lib/analytics.ts](src/lib/analytics.ts) for the exact event list: each
+one records that an action happened (room, user if known, a few small
+non-sensitive fields like language or message length), never chat text,
+submitted source code, or execution output. That's a deliberate line, not an
+oversight - this is a tool people use to share real code and real
+conversation, and the tracking shouldn't be able to read either.
+
+Events land in a new MongoDB `events` collection
+([src/lib/mongo.ts](src/lib/mongo.ts)), written via a small `logEvent()`
+helper that never throws - like room history, analytics is a nice-to-have,
+not something that should be able to break running code or joining a room.
+Client-triggered events (language change, chat sent, etc.) go through a
+rate-limited Server Action
+([src/app/room/[roomId]/actions.ts](<src/app/room/[roomId]/actions.ts>))
+that only accepts a fixed allowlist of event types - a visitor's own browser
+can report "I joined a room," never "a Pro subscription was activated."
+
+Access to `/admin` is a single shared secret (`ADMIN_SECRET` in
+`.env.local`, generated the same way as `AUTH_SECRET`), not a GitHub
+account - entered at `/admin/login`, not through sign-in. The secret itself
+never reaches the browser: logging in issues a signed, 24-hour session
+token (an HMAC over an issued-at timestamp, keyed by `ADMIN_SECRET`) in an
+httpOnly cookie, so a leaked cookie expires rather than handing over the
+real secret. Login attempts are rate-limited (5 per 15 minutes per IP, see
+[src/app/admin/login/actions.ts](src/app/admin/login/actions.ts)) and
+compared with `crypto.timingSafeEqual` over fixed-length hashes rather than
+the raw strings - a key-only gate is exactly the kind of thing that gets
+brute-forced if the comparison leaks timing information or nothing stands
+between a wrong guess and the next one. Failed attempts are logged with the
+source IP (the one deliberate exception to the metadata-only policy above -
+this is a security signal, not user content) so repeated brute-force
+attempts are visible in `/admin` itself.
+
 ## Presence (multiplayer cursors)
 
 **Identity today is name-based, not account-based.** The first time an
@@ -549,5 +588,7 @@ everyone else connects fine.
   [deploy/go-sandbox/Dockerfile](deploy/go-sandbox/Dockerfile)) - see [src/lib/sandbox.ts](src/lib/sandbox.ts)
 - **Video calling**: peer-to-peer WebRTC mesh, signaled over a second
   WebSocket connection on the same collab server - see Video calling, above
+- **Admin/analytics**: usage events in a MongoDB `events` collection, an
+  env-var email allowlist for `/admin` - see Admin / usage analytics, above
 
 Deployment lands in a later milestone.

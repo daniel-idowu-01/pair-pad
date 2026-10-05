@@ -64,3 +64,23 @@ export async function getUsersCollection(): Promise<Collection<UserBillingDoc>> 
   const client = await getClientPromise();
   return client.db().collection<UserBillingDoc>("users");
 }
+
+// Usage-analytics events for the /admin page - see src/lib/analytics.ts.
+// Deliberately metadata only: no message text, no submitted source code, no
+// execution output. Just that an action happened, by whom (if known), in
+// which room, and a few non-sensitive details (language, exit code, message
+// length).
+export type EventDoc = {
+  _id: string;
+  type: string;
+  roomId: string | null;
+  userId: string | null;
+  userName: string | null;
+  metadata: Record<string, unknown>;
+  createdAt: Date;
+};
+
+export async function getEventsCollection(): Promise<Collection<EventDoc>> {
+  const client = await getClientPromise();
+  return client.db().collection<EventDoc>("events");
+}

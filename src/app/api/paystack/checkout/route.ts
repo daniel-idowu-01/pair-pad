@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
+import { logEvent } from "@/lib/analytics";
 import { initializeTransaction } from "@/lib/paystack";
 
 export async function POST(req: NextRequest) {
@@ -26,6 +27,7 @@ export async function POST(req: NextRequest) {
       // knows the customer's email/customer_code, not our GitHub user id.
       metadata: { userId },
     });
+    logEvent("pro_checkout_started", { userId, userName: session.user?.name ?? null }).catch(() => {});
     return NextResponse.json({ url: authorization_url });
   } catch (err) {
     console.error("Paystack checkout initialization failed:", err);
