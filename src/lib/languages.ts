@@ -35,15 +35,10 @@ export const DISPLAY_LANGUAGES = [
   { id: "php", label: "PHP" },
   { id: "swift", label: "Swift" },
   { id: "kotlin", label: "Kotlin" },
-  // HTML and CSS are one entry: they're written together (a page plus its
-  // <style>), and Monaco's html mode already highlights the embedded CSS.
   { id: "html", label: "HTML/CSS" },
 ] as const;
 export type DisplayLanguage = (typeof DISPLAY_LANGUAGES)[number]["id"];
 
-// Languages that used to be selectable, mapped to where a room still holding
-// one should land. The language lives in each room's persisted Yjs state, so
-// an old room can carry an id that's no longer in DISPLAY_LANGUAGES.
 const LEGACY_LANGUAGES: Record<string, DisplayLanguage> = {
   css: "html", // merged into "HTML/CSS"
 };
@@ -60,9 +55,7 @@ export function isExecutable(language: string): language is SupportedLanguage {
   return (SUPPORTED_LANGUAGES as readonly string[]).includes(language);
 }
 
-// Languages that render live in a sandboxed iframe (see htmlPreview.ts)
-// instead of running server-side - free for everyone, since it costs the
-// server nothing. Disjoint from SUPPORTED_LANGUAGES.
+
 export const LIVE_PREVIEW_LANGUAGES: readonly DisplayLanguage[] = ["html"];
 
 export function isLivePreviewLanguage(language: string): boolean {

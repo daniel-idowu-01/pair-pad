@@ -295,7 +295,7 @@ export default function Home() {
         </p>
         <div className={styles.langGrid}>
           {DISPLAY_LANGUAGES.map((lang) => {
-            const executable = isExecutable(lang.id);
+            const executable = isExecutable(lang.id) || lang?.id == "html";
             return (
               <div
                 key={lang.id}
@@ -305,7 +305,7 @@ export default function Home() {
                 <span className={styles.langLabel}>{lang.label}</span>
                 {executable && (
                   <span className={styles.langBadge}>
-                    {isProLanguage(lang.id) ? "runs live · pro" : "runs live"}
+                    {isProLanguage(lang.id)? "runs live · pro" : "runs live"}
                   </span>
                 )}
               </div>
