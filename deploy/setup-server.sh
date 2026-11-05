@@ -11,21 +11,21 @@
 # Required environment variables:
 #   REPO_URL            e.g. https://github.com/daniel-idowu-01/pair-pad.git
 #   SITE_ADDRESS        e.g. 203-0-113-42.sslip.io (no https://, no path)
-#   AUTH_GITHUB_ID
-#   AUTH_GITHUB_SECRET
 #   AUTH_SECRET         a random string - `openssl rand -base64 33`
+#   RESEND_API_KEY      API key from resend.com
+#   EMAIL_FROM          verified sender, e.g. "Pair Pad <auth@example.com>"
 #
 # Usage:
-#   REPO_URL=... SITE_ADDRESS=... AUTH_GITHUB_ID=... AUTH_GITHUB_SECRET=... AUTH_SECRET=... \
+#   REPO_URL=... SITE_ADDRESS=... AUTH_SECRET=... RESEND_API_KEY=... EMAIL_FROM=... \
 #     ./setup-server.sh
 
 set -euo pipefail
 
 : "${REPO_URL:?set REPO_URL}"
 : "${SITE_ADDRESS:?set SITE_ADDRESS}"
-: "${AUTH_GITHUB_ID:?set AUTH_GITHUB_ID}"
-: "${AUTH_GITHUB_SECRET:?set AUTH_GITHUB_SECRET}"
 : "${AUTH_SECRET:?set AUTH_SECRET}"
+: "${RESEND_API_KEY:?set RESEND_API_KEY}"
+: "${EMAIL_FROM:?set EMAIL_FROM}"
 
 APP_DIR=/opt/pair-pad
 APP_USER=pairpad
@@ -81,9 +81,9 @@ echo "==> Starting MongoDB"
 
 echo "==> Writing environment file"
 cat > "$APP_DIR/.env.production" <<EOF
-AUTH_GITHUB_ID=$AUTH_GITHUB_ID
-AUTH_GITHUB_SECRET=$AUTH_GITHUB_SECRET
 AUTH_SECRET=$AUTH_SECRET
+RESEND_API_KEY=$RESEND_API_KEY
+EMAIL_FROM="$EMAIL_FROM"
 AUTH_URL=https://$SITE_ADDRESS
 MONGODB_URI=mongodb://localhost:27017/pair-pad
 NEXT_PUBLIC_WS_URL=wss://$SITE_ADDRESS/collab

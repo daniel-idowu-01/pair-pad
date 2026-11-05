@@ -1,10 +1,32 @@
 import NextAuth from "next-auth";
-import GitHub from "next-auth/providers/github";
+import Credentials from "next-auth/providers/credentials";
 import { getUserPlan } from "@/lib/billing";
 import { logEvent } from "@/lib/analytics";
+import { emailUserName, normalizeEmail, verifyEmailOtp } from "@/lib/emailOtp";
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
-  providers: [GitHub],
+  session: { strategy: "jwt" },
+  providers: [
+    Credentials({
+      id: "email-otp",
+      name: "Email code",
+      credentials: {
+        email: { label: "Email", type: "email" },
+        code: { label: "Code", type: "text" },
+      },
+      async authorize(credentials) {
+        const email = typeof credentials?.email === "string" ? normalizeEmail(credentials.email) : null;
+        const code = typeof credentials?.code === "string" ? credentials.code.trim() : "";
+        if (!email || !(await verifyEmailOtp(email, code))) return null;
+
+        return {
+          id: `email:${email}`,
+          email,
+          name: emailUserName(email),
+        };
+      },
+    }),
+  ],
   callbacks: {
     // JWT sessions don't surface a stable id by default - token.sub is what
     // "My rooms" history and billing both key off. Plan is read fresh from

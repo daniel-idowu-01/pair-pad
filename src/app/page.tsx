@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Space_Grotesk, JetBrains_Mono } from "next/font/google";
-import { signIn, signOut, useSession } from "next-auth/react";
+import { signOut, useSession } from "next-auth/react";
 import { nanoid } from "nanoid";
 import { DISPLAY_LANGUAGES, isExecutable, isProLanguage } from "@/lib/languages";
 import Reveal from "./Reveal";
@@ -56,7 +56,7 @@ const STEPS_START = [
   },
   {
     title: "Choose how you show up",
-    body: "Pick a display name on the spot, or sign in with GitHub for a persistent identity.",
+    body: "Pick a display name on the spot, or sign in with email for a persistent identity.",
   },
   {
     title: "Start pairing",
@@ -119,7 +119,7 @@ export default function Home() {
 
   async function handleUpgrade() {
     if (!session?.user) {
-      signIn("github");
+      router.push("/sign-in?callbackUrl=/");
       return;
     }
     setCheckingOut(true);
@@ -162,7 +162,7 @@ export default function Home() {
             </>
           ) : (
             sessionStatus !== "loading" && (
-              <button className={styles.navLinkButton} onClick={() => signIn("github")}>
+              <button className={styles.navLinkButton} onClick={() => router.push("/sign-in")}>
                 sign in
               </button>
             )
@@ -337,7 +337,7 @@ export default function Home() {
             </ul>
           </div>
           <div className={styles.wayCard}>
-            <span className={styles.wayEyebrow}>sign in with GitHub</span>
+            <span className={styles.wayEyebrow}>sign in with email</span>
             <h3 className={styles.wayTitle}>Unlock the Pro side of a room</h3>
             <p className={styles.wayBody}>
               Signing in lifts the collaborator cap on any room you touch, unlocks read-only

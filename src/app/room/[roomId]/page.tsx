@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useParams, useSearchParams } from "next/navigation";
-import { signIn, signOut, useSession } from "next-auth/react";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { signOut, useSession } from "next-auth/react";
 import Editor, { OnMount, loader as monacoLoader } from "@monaco-editor/react";
 import * as Y from "yjs";
 import { WebsocketProvider } from "y-websocket";
@@ -76,14 +76,13 @@ function readExecutionState(map: Y.Map<unknown>): ExecutionState {
 
 type ConnectionStatus = "connecting" | "connected" | "disconnected";
 
-// GitHub sign-in (next-auth) is still wired up below but not offered in the
-// UI right now - postponed until there's an actual use for a real account
-// (room ownership, history, etc.). Until then this is the primary identity
-// mechanism: pick a name once, remember it on this device.
+// Signed-in visitors use their verified email identity. Visitors who choose
+// not to sign in can still pick a local display name and collaborate.
 const NAME_STORAGE_KEY = "pairpad:display-name";
 
 export default function RoomPage() {
   const params = useParams<{ roomId: string }>();
+  const router = useRouter();
   const roomId = params.roomId;
 
   const [editorInstance, setEditorInstance] = useState<MonacoEditorNS.IStandaloneCodeEditor | null>(
@@ -182,8 +181,8 @@ export default function RoomPage() {
   }, [nameOverride, storedName]);
   const identity: UserIdentity | null = useMemo(() => {
     if (session?.user) {
-      const seed = session.user.email ?? session.user.name ?? "github-user";
-      return { name: session.user.name ?? "GitHub user", color: colorForSeed(seed) };
+      const seed = session.user.email ?? session.user.name ?? "pairpad-user";
+      return { name: session.user.name ?? session.user.email ?? "Pair Pad user", color: colorForSeed(seed) };
     }
     return anonymousIdentity;
   }, [session, anonymousIdentity]);
@@ -475,7 +474,7 @@ export default function RoomPage() {
 
   async function handleUpgrade() {
     if (!session?.user) {
-      signIn("github");
+      router.push(`/sign-in?callbackUrl=${encodeURIComponent(`/room/${roomId}`)}`);
       return;
     }
     try {
@@ -516,7 +515,7 @@ export default function RoomPage() {
             <p className={styles.modalSubtitle}>{roomFullReason}</p>
             <div className={styles.modalActions}>
               <button type="button" className={styles.modalPrimaryButton} onClick={handleUpgrade}>
-                {session?.user ? "Upgrade to Pro" : "Sign in with GitHub"}
+                {session?.user ? "Upgrade to Pro" : "Sign in with email"}
               </button>
             </div>
           </div>
@@ -701,8 +700,11 @@ export default function RoomPage() {
             </button>
           ) : (
             sessionStatus !== "loading" && (
-              <button className={styles.authButton} onClick={() => signIn("github")}>
-                Sign in with GitHub
+              <button
+                className={styles.authButton}
+                onClick={() => router.push(`/sign-in?callbackUrl=${encodeURIComponent(`/room/${roomId}`)}`)}
+              >
+                Sign in with email
               </button>
             )
           )}

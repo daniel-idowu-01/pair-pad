@@ -42,7 +42,7 @@ flowchart LR
         Mongo[("MongoDB<br/>room snapshots")]
     end
 
-    GH["GitHub OAuth"]
+    Email["Email one-time code"]
 
     A <-- "HTTPS" --> Next
     B <-- "HTTPS" --> Next
@@ -50,7 +50,7 @@ flowchart LR
     B <-- "WSS /collab/*" --> WS
     Next -- "docker run (per execution)" --> Docker
     WS <--> Mongo
-    Next <--> GH
+    Next <--> Email
 ```
 
 Client and collab-server traffic share one public origin - Caddy (see
@@ -103,7 +103,7 @@ below), and MongoDB (for room persistence) runs in one too.
 
 ```bash
 npm install
-cp .env.local.example .env.local   # fill in AUTH_GITHUB_ID/SECRET, AUTH_SECRET - see Auth below
+cp .env.local.example .env.local   # fill in AUTH_SECRET and Resend email settings - see Auth below
 docker compose up -d                # starts MongoDB on localhost:27018
 npm run dev:all                     # Next.js on :3000 + the collab server on :1234
 ```
@@ -350,26 +350,16 @@ Monaco/Yjs state directly and by inspecting the row MongoDB actually stored.
 
 ## Auth
 
-GitHub OAuth via [Auth.js v5](https://authjs.dev) (`next-auth@beta` - there
-is no stable v5 release yet, but it's the current standard for App Router;
-v4's App Router support is comparatively bolted-on) is built and working
-([src/auth.ts](src/auth.ts),
-[src/app/api/auth/[...nextauth]/route.ts](<src/app/api/auth/[...nextauth]/route.ts>),
-`layout.tsx` fetching the session server-side and handing it to
-`<SessionProvider>`) but **the sign-in button is currently commented out of
-the UI**, not removed. A real account only earns its keep once there's
-something to actually attach to it - room ownership, history, that kind of
-thing - and building that is being postponed rather than rushed just to
-have a working OAuth flow. Name-based identity (below) covers what's needed
-right now: it's what actually shows up in a room today.
+Pair Pad uses a passwordless email-code flow through [Auth.js v5](https://authjs.dev).
+Entering an email on `/sign-in` sends a six-digit, single-use code through
+Resend. The code expires after 10 minutes and the app limits requests by
+email and IP address. The first successful code verification creates the
+account; there is no separate password or signup form.
 
-If re-enabled, the priority order is unchanged: a signed-in GitHub session
-always wins, with its name and a color *deterministically* derived from the
-account (`colorForSeed` in [src/lib/identity.ts](src/lib/identity.ts)) -
-same person, same color, every session. Verified (while the button was
-still live): the sign-in redirect reaches `github.com`'s OAuth authorize
-page with the correct client id, callback URL
-(`/api/auth/callback/github`), and scopes.
+Sessions retain a stable `email:<address>` identity, so room history, Pro
+billing, and usage analytics work the same way as other signed-in features.
+Set `RESEND_API_KEY` and `EMAIL_FROM` alongside `AUTH_SECRET` before
+deploying. Anonymous room collaboration remains available without signing in.
 
 ## Admin / usage analytics
 
@@ -581,7 +571,7 @@ everyone else connects fine.
   server (see Real-time sync, above)
 - **Rooms/persistence**: MongoDB, periodic Yjs snapshot-per-room (see Rooms
   and persistence, above)
-- **Auth**: GitHub OAuth via Auth.js v5 (`next-auth@beta`) - see Auth, above
+- **Auth**: passwordless email one-time codes via Auth.js v5 - see Auth, above
 - **Execution**: direct per-run Docker containers (`node:20-alpine`,
   `python:3.12-alpine`, `node:22-alpine`, `eclipse-temurin:21-jdk-alpine`, `mcr.microsoft.com/dotnet/sdk:10.0-alpine`, `gcc:14`,
   `rust:1-alpine`, `ruby:3.3-alpine`, `php:8.3-cli-alpine`, `pair-pad-go-sandbox:1.23-alpine` - locally built, see

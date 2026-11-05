@@ -24,7 +24,7 @@ export async function POST(req: NextRequest) {
       callbackUrl: new URL("/api/paystack/callback", req.url).toString(),
       // Echoed back on the charge.success webhook - the only reliable way to
       // map a Paystack event back to our own user id, since Paystack only
-      // knows the customer's email/customer_code, not our GitHub user id.
+      // knows the customer's email/customer_code, not our internal user id.
       metadata: { userId },
     });
     logEvent("pro_checkout_started", { userId, userName: session.user?.name ?? null }).catch(() => {});
