@@ -18,6 +18,7 @@ export default function SignInPage() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const otpInputRefs = useRef<Array<HTMLInputElement | null>>([]);
+  const isSubmittingRef = useRef(false);
   const code = codeDigits.join("");
 
   function focusOtpInput(index: number) {
@@ -28,14 +29,13 @@ export default function SignInPage() {
     const digits = value.replace(/\D/g, "").slice(0, 6 - startIndex).split("");
     if (digits.length === 0) return;
 
-    setCodeDigits((current) => {
-      const next = [...current];
-      digits.forEach((digit, offset) => {
-        next[startIndex + offset] = digit;
-      });
-      return next;
+    const next = [...codeDigits];
+    digits.forEach((digit, offset) => {
+      next[startIndex + offset] = digit;
     });
+    setCodeDigits(next);
     focusOtpInput(Math.min(startIndex + digits.length, 5));
+    if (next.every(Boolean)) void submitCode(next.join(""));
   }
 
   function handleDigitChange(index: number, value: string) {
@@ -45,12 +45,11 @@ export default function SignInPage() {
       return;
     }
 
-    setCodeDigits((current) => {
-      const next = [...current];
-      next[index] = digits;
-      return next;
-    });
+    const next = [...codeDigits];
+    next[index] = digits;
+    setCodeDigits(next);
     if (digits && index < 5) focusOtpInput(index + 1);
+    if (next.every(Boolean)) void submitCode(next.join(""));
   }
 
   function handleDigitKeyDown(index: number, event: KeyboardEvent<HTMLInputElement>) {
@@ -98,15 +97,17 @@ export default function SignInPage() {
     }
   }
 
-  async function verifyCode(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function submitCode(submittedCode: string) {
+    if (submittedCode.length !== 6 || isSubmittingRef.current) return;
+
+    isSubmittingRef.current = true;
     setBusy(true);
     setMessage("");
 
     try {
       const result = await signIn("email-otp", {
         email,
-        code,
+        code: submittedCode,
         redirect: false,
       });
       if (result?.error) {
@@ -119,7 +120,13 @@ export default function SignInPage() {
       setMessage("We could not sign you in. Try again shortly.");
     } finally {
       setBusy(false);
+      isSubmittingRef.current = false;
     }
+  }
+
+  async function verifyCode(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await submitCode(code);
   }
 
   return (
