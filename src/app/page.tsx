@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { Space_Grotesk, JetBrains_Mono } from "next/font/google";
 import { signOut, useSession } from "next-auth/react";
@@ -99,13 +99,45 @@ const PLANS = [
   },
 ] as const;
 
+const THEME_STORAGE_KEY = "pair-pad-theme";
+const THEME_CHANGE_EVENT = "pair-pad-theme-change";
+
+type Theme = "dark" | "light";
+
+function getStoredTheme(): Theme {
+  return window.localStorage.getItem(THEME_STORAGE_KEY) === "light" ? "light" : "dark";
+}
+
+function getServerTheme(): Theme {
+  return "dark";
+}
+
+function subscribeToTheme(onChange: () => void) {
+  const handleStorageChange = (event: StorageEvent) => {
+    if (event.key === THEME_STORAGE_KEY || event.key === null) onChange();
+  };
+  window.addEventListener(THEME_CHANGE_EVENT, onChange);
+  window.addEventListener("storage", handleStorageChange);
+  return () => {
+    window.removeEventListener(THEME_CHANGE_EVENT, onChange);
+    window.removeEventListener("storage", handleStorageChange);
+  };
+}
+
 export default function Home() {
   const router = useRouter();
   const [joinId, setJoinId] = useState("");
+  const theme = useSyncExternalStore(subscribeToTheme, getStoredTheme, getServerTheme);
   const { data: session, status: sessionStatus } = useSession();
   const signedIn = sessionStatus === "authenticated" && !!session?.user;
   const isPro = session?.user?.plan === "pro";
   const [checkingOut, setCheckingOut] = useState(false);
+
+  function toggleTheme() {
+    const nextTheme = theme === "dark" ? "light" : "dark";
+    window.localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
+    window.dispatchEvent(new Event(THEME_CHANGE_EVENT));
+  }
 
   function handleNewRoom() {
     router.push(`/room/${nanoid(8)}`);
@@ -137,7 +169,10 @@ export default function Home() {
   }
 
   return (
-    <div className={`${styles.page} ${displaySans.variable} ${terminalMono.variable}`}>
+    <div
+      className={`${styles.page} ${displaySans.variable} ${terminalMono.variable}`}
+      data-theme={theme}
+    >
       <div className={styles.bgGrid} aria-hidden />
       <div className={styles.bgGlow} aria-hidden />
 
@@ -149,6 +184,16 @@ export default function Home() {
         <nav className={styles.headerNav}>
           <span className={styles.statusDot} />
           <span className={styles.statusText}>live</span>
+          <span className={styles.navSep}>::</span>
+          <button
+            className={styles.themeToggle}
+            type="button"
+            onClick={toggleTheme}
+            aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
+            aria-pressed={theme === "light"}
+          >
+            {theme === "dark" ? "light mode" : "dark mode"}
+          </button>
           <span className={styles.navSep}>::</span>
           {signedIn ? (
             <>
