@@ -50,7 +50,7 @@ export async function getDocumentsCollection(): Promise<Collection<{ _id: string
 }
 
 export type UserBillingDoc = {
-  _id: string; // session.user.id (GitHub token.sub)
+  _id: string; // session.user.id (the stable email:<address> identity)
   email: string | null;
   paystackCustomerCode: string | null;
   subscriptionCode: string | null;
@@ -63,6 +63,21 @@ export type UserBillingDoc = {
 export async function getUsersCollection(): Promise<Collection<UserBillingDoc>> {
   const client = await getClientPromise();
   return client.db().collection<UserBillingDoc>("users");
+}
+
+export type EmailOtpDoc = {
+  _id: string;
+  codeHash: string;
+  attempts: number;
+  expiresAt: Date;
+  createdAt: Date;
+};
+
+export async function getEmailOtpsCollection(): Promise<Collection<EmailOtpDoc>> {
+  const client = await getClientPromise();
+  const collection = client.db().collection<EmailOtpDoc>("email_otps");
+  await collection.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+  return collection;
 }
 
 // Usage-analytics events for the /admin page - see src/lib/analytics.ts.

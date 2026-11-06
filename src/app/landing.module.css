@@ -1,15 +1,20 @@
-/* Fixed dark theme, not tied to --background/--foreground - a landing page
-   is a brand surface, not the app UI. */
 .page {
   --lp-bg: #0a0a0b;
   --lp-panel: #111113;
   --lp-panel-alt: #0d0d0f;
-  --lp-border: rgba(255, 255, 255, 0.1);
-  --lp-border-strong: rgba(255, 255, 255, 0.18);
+  --lp-border: #6b6b73;
+  --lp-border-strong: #92929c;
   --lp-fg: #f5f5f6;
-  --lp-muted: #93939c;
-  --lp-muted-2: #5c5c64;
+  --lp-muted: #b4b4bd;
+  --lp-muted-2: #92929c;
   --lp-accent: #34d399;
+  --lp-accent-contrast: #052e22;
+  --lp-accent-border: #34d399;
+  --lp-accent-surface: rgba(52, 211, 153, 0.12);
+  --lp-control-bg: rgba(255, 255, 255, 0.06);
+  --lp-glow: rgba(52, 211, 153, 0.16);
+  --lp-grid-line: rgba(255, 255, 255, 0.05);
+  color-scheme: dark;
 
   position: relative;
   flex: 1;
@@ -21,14 +26,33 @@
   overflow-x: clip;
 }
 
+.page[data-theme="light"] {
+  --lp-bg: #f8fafc;
+  --lp-panel: #ffffff;
+  --lp-panel-alt: #f1f5f9;
+  --lp-border: #748094;
+  --lp-border-strong: #596579;
+  --lp-fg: #17202b;
+  --lp-muted: #475569;
+  --lp-muted-2: #566579;
+  --lp-accent: #006b4f;
+  --lp-accent-contrast: #ffffff;
+  --lp-accent-border: #006b4f;
+  --lp-accent-surface: rgba(0, 107, 79, 0.08);
+  --lp-control-bg: #e2e8f0;
+  --lp-glow: rgba(0, 107, 79, 0.12);
+  --lp-grid-line: rgba(23, 32, 43, 0.06);
+  color-scheme: light;
+}
+
 .bgGrid {
   position: absolute;
   inset: 0;
   z-index: 0;
   pointer-events: none;
   background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.05) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+    linear-gradient(to right, var(--lp-grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--lp-grid-line) 1px, transparent 1px);
   background-size: 64px 64px;
   /* Two fades: .page spans the full page height, so one top-anchored fade
      would leave the grid invisible before the closing section. */
@@ -46,7 +70,7 @@
   z-index: 0;
   pointer-events: none;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(52, 211, 153, 0.16), transparent 70%);
+  background: radial-gradient(circle, var(--lp-glow), transparent 70%);
   filter: blur(20px);
   animation: drift 14s ease-in-out infinite alternate;
 }
@@ -169,6 +193,21 @@
   color: var(--lp-fg);
 }
 
+.themeToggle {
+  padding: 0.25rem 0.4rem;
+  color: var(--lp-accent);
+  background: var(--lp-accent-surface);
+  border: 1px solid var(--lp-accent-border);
+  border-radius: 6px;
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.themeToggle:hover {
+  background: var(--lp-accent-surface);
+}
+
 /* ---------- hero ---------- */
 
 .hero {
@@ -182,6 +221,11 @@
   max-width: 1280px;
   margin: 0 auto;
   width: 100%;
+}
+
+.heroCopy,
+.heroPanelWrap {
+  min-width: 0;
 }
 
 .heroTitle {
@@ -214,8 +258,8 @@
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  background: var(--lp-fg);
-  color: #08110c;
+  background: var(--lp-accent);
+  color: var(--lp-accent-contrast);
   border: none;
   border-radius: 8px;
   padding: 0.8rem 1.4rem;
@@ -345,7 +389,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--lp-control-bg);
   border: 1px solid var(--lp-border);
   border-radius: 6px;
   color: var(--lp-fg);
@@ -354,12 +398,12 @@
 }
 
 .panelRunButton:hover:not(:disabled) {
-  background: rgba(52, 211, 153, 0.15);
-  border-color: rgba(52, 211, 153, 0.4);
+  background: var(--lp-accent-surface);
+  border-color: var(--lp-accent-border);
 }
 
 .panelRunButton:disabled {
-  opacity: 0.4;
+  color: var(--lp-muted-2);
   cursor: not-allowed;
 }
 
@@ -374,7 +418,7 @@
 
 .surfaceGrid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 1px;
   background: var(--lp-border);
   margin: 0 1.1rem 0.85rem;
@@ -389,6 +433,7 @@
   font-family: var(--font-landing-mono), "JetBrains Mono", monospace;
   font-size: 0.72rem;
   color: var(--lp-muted);
+  overflow-wrap: anywhere;
 }
 
 .surfaceCellMore {
@@ -406,6 +451,7 @@
 
 .statRow {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
@@ -414,6 +460,16 @@
   font-size: 0.72rem;
   color: var(--lp-muted);
   border-bottom: 1px solid var(--lp-border);
+}
+
+.statRow span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.statRow span:last-child {
+  margin-left: auto;
+  text-align: right;
 }
 
 .statRow:last-child {
@@ -602,7 +658,7 @@
 }
 
 .langCellExecutable .langGlyph {
-  border-color: rgba(52, 211, 153, 0.45);
+  border-color: var(--lp-accent-border);
   color: var(--lp-accent);
 }
 
@@ -676,7 +732,7 @@
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--lp-accent);
-  border: 1px solid rgba(52, 211, 153, 0.3);
+  border: 1px solid var(--lp-accent-border);
   border-radius: 999px;
   padding: 0.25rem 0.65rem;
   margin-bottom: 1rem;
@@ -794,7 +850,7 @@
 }
 
 .priceCardHighlight {
-  border-color: rgba(52, 211, 153, 0.4);
+  border-color: var(--lp-accent-border);
   background: var(--lp-panel);
 }
 
@@ -822,7 +878,7 @@
 
 .priceButtonPrimary,
 .priceButtonSecondary {
-  margin-top: auto;
+  margin-top: 2rem;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -839,8 +895,8 @@
 }
 
 .priceButtonPrimary {
-  background: var(--lp-fg);
-  color: #08110c;
+  background: var(--lp-accent);
+  color: var(--lp-accent-contrast);
   border-color: transparent;
 }
 
@@ -859,6 +915,24 @@
   font-size: 0.75rem;
   color: var(--lp-muted-2);
   line-height: 1.5;
+}
+
+.primaryButton:focus-visible,
+.panelRunButton:focus-visible,
+.themeToggle:focus-visible,
+.navLinkButton:focus-visible,
+.navLink:focus-visible,
+.priceButtonPrimary:focus-visible,
+.priceButtonSecondary:focus-visible,
+.panelJoinInput:focus-visible,
+.footerLink:focus-visible {
+  outline: 2px solid var(--lp-accent);
+  outline-offset: 3px;
+}
+
+.panelCommandRow:focus-within {
+  outline: 2px solid var(--lp-accent);
+  outline-offset: -2px;
 }
 
 /* ---------- footer ---------- */
@@ -892,20 +966,20 @@
 @media (max-width: 900px) {
   .hero,
   .afterSection {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .waysCards,
   .pricingCards {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .waysHeader {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .waysStep {
-    grid-template-columns: 2.5rem 1fr;
+    grid-template-columns: 2.5rem minmax(0, 1fr);
   }
 
   .waysStepBody {

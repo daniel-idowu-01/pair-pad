@@ -55,7 +55,7 @@ echo "Using env file: $ENV_FILE"
 
 # NextAuth throws a generic "server configuration" error with either of these
 # missing - not always obvious from the symptom, so check explicitly here.
-for var in AUTH_SECRET AUTH_URL; do
+for var in AUTH_SECRET AUTH_URL RESEND_API_KEY EMAIL_FROM; do
   grep -qE "^${var}=.+" "$ENV_FILE" || echo "WARNING: $var is not set in $ENV_FILE - sign-in will fail with a 'server configuration' error." >&2
 done
 

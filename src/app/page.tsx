@@ -1,11 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { Space_Grotesk, JetBrains_Mono } from "next/font/google";
-import { signIn, signOut, useSession } from "next-auth/react";
+import { signOut, useSession } from "next-auth/react";
 import { nanoid } from "nanoid";
 import { DISPLAY_LANGUAGES, isExecutable, isProLanguage } from "@/lib/languages";
+import {
+  getServerThemeSnapshot,
+  getThemeSnapshot,
+  saveTheme,
+  subscribeToTheme,
+} from "@/lib/theme";
 import Reveal from "./Reveal";
 import styles from "./landing.module.css";
 
@@ -56,7 +62,7 @@ const STEPS_START = [
   },
   {
     title: "Choose how you show up",
-    body: "Pick a display name on the spot, or sign in with GitHub for a persistent identity.",
+    body: "Pick a display name on the spot, or sign in with email for a persistent identity.",
   },
   {
     title: "Start pairing",
@@ -102,10 +108,16 @@ const PLANS = [
 export default function Home() {
   const router = useRouter();
   const [joinId, setJoinId] = useState("");
+  const theme = useSyncExternalStore(subscribeToTheme, getThemeSnapshot, getServerThemeSnapshot);
   const { data: session, status: sessionStatus } = useSession();
   const signedIn = sessionStatus === "authenticated" && !!session?.user;
   const isPro = session?.user?.plan === "pro";
   const [checkingOut, setCheckingOut] = useState(false);
+
+  function toggleTheme() {
+    const nextTheme = theme === "dark" ? "light" : "dark";
+    saveTheme(nextTheme);
+  }
 
   function handleNewRoom() {
     router.push(`/room/${nanoid(8)}`);
@@ -119,7 +131,7 @@ export default function Home() {
 
   async function handleUpgrade() {
     if (!session?.user) {
-      signIn("github");
+      router.push("/sign-in?callbackUrl=/");
       return;
     }
     setCheckingOut(true);
@@ -137,7 +149,10 @@ export default function Home() {
   }
 
   return (
-    <div className={`${styles.page} ${displaySans.variable} ${terminalMono.variable}`}>
+    <div
+      className={`${styles.page} ${displaySans.variable} ${terminalMono.variable}`}
+      data-theme={theme}
+    >
       <div className={styles.bgGrid} aria-hidden />
       <div className={styles.bgGlow} aria-hidden />
 
@@ -149,6 +164,16 @@ export default function Home() {
         <nav className={styles.headerNav}>
           <span className={styles.statusDot} />
           <span className={styles.statusText}>live</span>
+          <span className={styles.navSep}>::</span>
+          <button
+            className={styles.themeToggle}
+            type="button"
+            onClick={toggleTheme}
+            aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
+            aria-pressed={theme === "light"}
+          >
+            {theme === "dark" ? "light mode" : "dark mode"}
+          </button>
           <span className={styles.navSep}>::</span>
           {signedIn ? (
             <>
@@ -162,7 +187,7 @@ export default function Home() {
             </>
           ) : (
             sessionStatus !== "loading" && (
-              <button className={styles.navLinkButton} onClick={() => signIn("github")}>
+              <button className={styles.navLinkButton} onClick={() => router.push("/sign-in")}>
                 sign in
               </button>
             )
@@ -337,7 +362,7 @@ export default function Home() {
             </ul>
           </div>
           <div className={styles.wayCard}>
-            <span className={styles.wayEyebrow}>sign in with GitHub</span>
+            <span className={styles.wayEyebrow}>sign in with email</span>
             <h3 className={styles.wayTitle}>Unlock the Pro side of a room</h3>
             <p className={styles.wayBody}>
               Signing in lifts the collaborator cap on any room you touch, unlocks read-only

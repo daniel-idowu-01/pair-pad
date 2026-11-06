@@ -1,0 +1,115 @@
+.page {
+  --lp-accent: #34d399;
+  align-items: center;
+  background: #09090b;
+  color: #fafafa;
+  display: flex;
+  justify-content: center;
+  min-height: 100dvh;
+  padding: 24px;
+}
+
+.card {
+  background: #18181b;
+  border: 1px solid #3f3f46;
+  border-radius: 12px;
+  max-width: 420px;
+  padding: 36px;
+  width: 100%;
+}
+
+.brand {
+  color: var(--lp-accent);
+  display: inline-block;
+  font-family: var(--font-geist-mono);
+  font-size: 14px;
+  margin-bottom: 28px;
+  text-decoration: none;
+}
+
+.card h1 {
+  font-size: 28px;
+  letter-spacing: 0;
+  margin: 0;
+}
+
+.subtitle {
+  color: #a1a1aa;
+  line-height: 1.55;
+  margin: 12px 0 28px;
+}
+
+.form {
+  display: grid;
+  gap: 12px;
+}
+
+.form label {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.codeLabel {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.form input {
+  background: #09090b;
+  border: 1px solid #52525b;
+  border-radius: 7px;
+  color: #fafafa;
+  font: inherit;
+  min-height: 46px;
+  padding: 0 12px;
+}
+
+.form input:focus {
+  border-color: var(--lp-accent);
+  outline: 2px solid color-mix(in srgb, var(--lp-accent) 35%, transparent);
+}
+
+.otpInputs {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.form .otpInput {
+  font-family: var(--font-geist-mono);
+  font-size: 22px;
+  font-weight: 700;
+  min-width: 0;
+  padding: 0;
+  text-align: center;
+}
+
+.form button {
+  background: var(--lp-accent);
+  border: 0;
+  border-radius: 7px;
+  color: #18181b;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+  min-height: 46px;
+  padding: 0 14px;
+}
+
+.form button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.form .secondaryButton {
+  background: transparent;
+  border: 1px solid #52525b;
+  color: #e4e4e7;
+}
+
+.message {
+  color: #d4d4d8;
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 20px 0 0;
+}

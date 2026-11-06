@@ -309,6 +309,11 @@
   background: #1e1e1e; /* matches Monaco's vs-dark background, avoids a flash */
 }
 
+.editorWrap[data-theme="light"] .editorLoading {
+  color: #17202b;
+  background: #ffffff;
+}
+
 .outputWrap {
   flex: 1;
   min-height: 140px;
