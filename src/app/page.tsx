@@ -6,6 +6,12 @@ import { Space_Grotesk, JetBrains_Mono } from "next/font/google";
 import { signOut, useSession } from "next-auth/react";
 import { nanoid } from "nanoid";
 import { DISPLAY_LANGUAGES, isExecutable, isProLanguage } from "@/lib/languages";
+import {
+  getServerThemeSnapshot,
+  getThemeSnapshot,
+  saveTheme,
+  subscribeToTheme,
+} from "@/lib/theme";
 import Reveal from "./Reveal";
 import styles from "./landing.module.css";
 
@@ -99,35 +105,10 @@ const PLANS = [
   },
 ] as const;
 
-const THEME_STORAGE_KEY = "pair-pad-theme";
-const THEME_CHANGE_EVENT = "pair-pad-theme-change";
-
-type Theme = "dark" | "light";
-
-function getStoredTheme(): Theme {
-  return window.localStorage.getItem(THEME_STORAGE_KEY) === "light" ? "light" : "dark";
-}
-
-function getServerTheme(): Theme {
-  return "dark";
-}
-
-function subscribeToTheme(onChange: () => void) {
-  const handleStorageChange = (event: StorageEvent) => {
-    if (event.key === THEME_STORAGE_KEY || event.key === null) onChange();
-  };
-  window.addEventListener(THEME_CHANGE_EVENT, onChange);
-  window.addEventListener("storage", handleStorageChange);
-  return () => {
-    window.removeEventListener(THEME_CHANGE_EVENT, onChange);
-    window.removeEventListener("storage", handleStorageChange);
-  };
-}
-
 export default function Home() {
   const router = useRouter();
   const [joinId, setJoinId] = useState("");
-  const theme = useSyncExternalStore(subscribeToTheme, getStoredTheme, getServerTheme);
+  const theme = useSyncExternalStore(subscribeToTheme, getThemeSnapshot, getServerThemeSnapshot);
   const { data: session, status: sessionStatus } = useSession();
   const signedIn = sessionStatus === "authenticated" && !!session?.user;
   const isPro = session?.user?.plan === "pro";
@@ -135,8 +116,7 @@ export default function Home() {
 
   function toggleTheme() {
     const nextTheme = theme === "dark" ? "light" : "dark";
-    window.localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
-    window.dispatchEvent(new Event(THEME_CHANGE_EVENT));
+    saveTheme(nextTheme);
   }
 
   function handleNewRoom() {

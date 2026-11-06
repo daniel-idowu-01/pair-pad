@@ -1,12 +1,17 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { signOut, useSession } from "next-auth/react";
 import Editor, { OnMount, loader as monacoLoader } from "@monaco-editor/react";
 import * as Y from "yjs";
 import { WebsocketProvider } from "y-websocket";
 import type { editor as MonacoEditorNS } from "monaco-editor";
+import {
+  getServerThemeSnapshot,
+  getThemeSnapshot,
+  subscribeToTheme,
+} from "@/lib/theme";
 import { colorForSeed, identityFromSeed, type UserIdentity } from "@/lib/identity";
 import {
   DISPLAY_LANGUAGES,
@@ -84,6 +89,7 @@ export default function RoomPage() {
   const params = useParams<{ roomId: string }>();
   const router = useRouter();
   const roomId = params.roomId;
+  const theme = useSyncExternalStore(subscribeToTheme, getThemeSnapshot, getServerThemeSnapshot);
 
   const [editorInstance, setEditorInstance] = useState<MonacoEditorNS.IStandaloneCodeEditor | null>(
     null
@@ -712,12 +718,12 @@ export default function RoomPage() {
       </header>
 
       <div className={isLivePreviewLanguage(execution.language) ? `${styles.body} ${styles.bodyPreview}` : styles.body}>
-        <div className={styles.editorWrap}>
+        <div className={styles.editorWrap} data-theme={theme}>
           {monacoReady ? (
             <Editor
               height="100%"
               language={execution.language}
-              theme="vs-dark"
+              theme={theme === "light" ? "vs" : "vs-dark"}
               onMount={handleEditorMount}
               options={{
                 minimap: { enabled: false },
