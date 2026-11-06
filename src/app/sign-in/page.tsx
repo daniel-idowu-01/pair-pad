@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useMemo, useState } from "react";
+import { useMemo, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from "react";
 import { signIn } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
 import styles from "./sign-in.module.css";
@@ -13,10 +13,64 @@ export default function SignInPage() {
     return candidate?.startsWith("/") ? candidate : "/";
   }, [searchParams]);
   const [email, setEmail] = useState("");
-  const [code, setCode] = useState("");
+  const [codeDigits, setCodeDigits] = useState<string[]>(Array(6).fill(""));
   const [step, setStep] = useState<"email" | "code">("email");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const otpInputRefs = useRef<Array<HTMLInputElement | null>>([]);
+  const code = codeDigits.join("");
+
+  function focusOtpInput(index: number) {
+    requestAnimationFrame(() => otpInputRefs.current[index]?.focus());
+  }
+
+  function fillCode(startIndex: number, value: string) {
+    const digits = value.replace(/\D/g, "").slice(0, 6 - startIndex).split("");
+    if (digits.length === 0) return;
+
+    setCodeDigits((current) => {
+      const next = [...current];
+      digits.forEach((digit, offset) => {
+        next[startIndex + offset] = digit;
+      });
+      return next;
+    });
+    focusOtpInput(Math.min(startIndex + digits.length, 5));
+  }
+
+  function handleDigitChange(index: number, value: string) {
+    const digits = value.replace(/\D/g, "");
+    if (digits.length > 1) {
+      fillCode(index, digits);
+      return;
+    }
+
+    setCodeDigits((current) => {
+      const next = [...current];
+      next[index] = digits;
+      return next;
+    });
+    if (digits && index < 5) focusOtpInput(index + 1);
+  }
+
+  function handleDigitKeyDown(index: number, event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "Backspace" && !codeDigits[index] && index > 0) {
+      focusOtpInput(index - 1);
+    }
+    if (event.key === "ArrowLeft" && index > 0) {
+      event.preventDefault();
+      focusOtpInput(index - 1);
+    }
+    if (event.key === "ArrowRight" && index < 5) {
+      event.preventDefault();
+      focusOtpInput(index + 1);
+    }
+  }
+
+  function handleDigitPaste(index: number, event: ClipboardEvent<HTMLInputElement>) {
+    event.preventDefault();
+    fillCode(index, event.clipboardData.getData("text"));
+  }
 
   async function requestCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -35,6 +89,7 @@ export default function SignInPage() {
         return;
       }
       setStep("code");
+      setCodeDigits(Array(6).fill(""));
       setMessage(`We sent a six-digit code to ${email.trim().toLowerCase()}.`);
     } catch {
       setMessage("We could not send a code. Check your connection and try again.");
@@ -92,24 +147,32 @@ export default function SignInPage() {
           </form>
         ) : (
           <form onSubmit={verifyCode} className={styles.form}>
-            <label htmlFor="code">Six-digit code</label>
-            <input
-              id="code"
-              name="code"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              pattern="[0-9]{6}"
-              maxLength={6}
-              value={code}
-              onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
-              placeholder="123456"
-              required
-              autoFocus
-            />
+            <span className={styles.codeLabel}>Six-digit code</span>
+            <div className={styles.otpInputs} role="group" aria-label="Six-digit sign-in code">
+              {codeDigits.map((digit, index) => (
+                <input
+                  key={index}
+                  ref={(element) => {
+                    otpInputRefs.current[index] = element;
+                  }}
+                  className={styles.otpInput}
+                  aria-label={`Digit ${index + 1} of 6`}
+                  inputMode="numeric"
+                  autoComplete={index === 0 ? "one-time-code" : "off"}
+                  maxLength={6}
+                  value={digit}
+                  onChange={(event) => handleDigitChange(index, event.target.value)}
+                  onKeyDown={(event) => handleDigitKeyDown(index, event)}
+                  onPaste={(event) => handleDigitPaste(index, event)}
+                  disabled={busy}
+                  autoFocus={index === 0}
+                />
+              ))}
+            </div>
             <button type="submit" disabled={busy || code.length !== 6}>{busy ? "Signing in..." : "Sign in"}</button>
             <button type="button" className={styles.secondaryButton} disabled={busy} onClick={() => {
               setStep("email");
-              setCode("");
+              setCodeDigits(Array(6).fill(""));
               setMessage("");
             }}>
               Use a different email

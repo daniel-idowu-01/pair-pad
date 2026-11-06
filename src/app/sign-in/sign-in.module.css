@@ -48,6 +48,11 @@
   font-weight: 600;
 }
 
+.codeLabel {
+  font-size: 14px;
+  font-weight: 600;
+}
+
 .form input {
   background: #09090b;
   border: 1px solid #52525b;
@@ -61,6 +66,21 @@
 .form input:focus {
   border-color: #a3e635;
   outline: 2px solid #a3e63555;
+}
+
+.otpInputs {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.form .otpInput {
+  font-family: var(--font-geist-mono);
+  font-size: 22px;
+  font-weight: 700;
+  min-width: 0;
+  padding: 0;
+  text-align: center;
 }
 
 .form button {
