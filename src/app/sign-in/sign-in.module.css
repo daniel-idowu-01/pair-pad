@@ -1,4 +1,5 @@
 .page {
+  --lp-accent: #34d399;
   align-items: center;
   background: #09090b;
   color: #fafafa;
@@ -18,7 +19,7 @@
 }
 
 .brand {
-  color: #a3e635;
+  color: var(--lp-accent);
   display: inline-block;
   font-family: var(--font-geist-mono);
   font-size: 14px;
@@ -64,8 +65,8 @@
 }
 
 .form input:focus {
-  border-color: #a3e635;
-  outline: 2px solid #a3e63555;
+  border-color: var(--lp-accent);
+  outline: 2px solid color-mix(in srgb, var(--lp-accent) 35%, transparent);
 }
 
 .otpInputs {
@@ -84,7 +85,7 @@
 }
 
 .form button {
-  background: #a3e635;
+  background: var(--lp-accent);
   border: 0;
   border-radius: 7px;
   color: #18181b;
