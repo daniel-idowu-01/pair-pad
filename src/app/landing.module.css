@@ -822,7 +822,7 @@
 
 .priceButtonPrimary,
 .priceButtonSecondary {
-  margin-top: auto;
+  margin-top: 2rem;
   display: inline-flex;
   align-items: center;
   justify-content: center;
