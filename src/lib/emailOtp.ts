@@ -4,6 +4,62 @@ import { getEmailOtpsCollection } from "@/lib/mongo";
 const OTP_TTL_MS = 10 * 60 * 1000;
 const MAX_ATTEMPTS = 5;
 
+function otpEmailHtml(code: string): string {
+  const year = new Date().getFullYear();
+
+  return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="x-apple-disable-message-reformatting" />
+    <title>Your Pair Pad sign-in code</title>
+  </head>
+  <body style="margin:0; padding:0; background-color:#f4f7f6; color:#16211e; font-family:Arial, Helvetica, sans-serif;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#f4f7f6;">
+      <tr>
+        <td align="center" style="padding:48px 20px;">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;">
+            <tr>
+              <td align="center" style="padding:0 0 28px;">
+                <table role="presentation" cellspacing="0" cellpadding="0" border="0">
+                  <tr>
+                    <td style="background-color:#34d399; border-radius:8px; color:#082f25; font-family:Arial, Helvetica, sans-serif; font-size:20px; font-weight:700; line-height:36px; text-align:center; width:36px;">&lt;/&gt;</td>
+                    <td style="color:#16211e; font-family:Arial, Helvetica, sans-serif; font-size:28px; font-weight:700; letter-spacing:-0.5px; padding-left:10px;">pair pad</td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+            <tr>
+              <td style="background-color:#ffffff; border:1px solid #d6dfdb; border-radius:12px; padding:40px;">
+                <p style="color:#34d399; font-family:Arial, Helvetica, sans-serif; font-size:12px; font-weight:700; letter-spacing:1.2px; margin:0 0 14px; text-transform:uppercase;">Secure sign in</p>
+                <h1 style="color:#16211e; font-family:Arial, Helvetica, sans-serif; font-size:26px; font-weight:700; line-height:1.25; margin:0 0 12px;">Your one-time code</h1>
+                <p style="color:#52615b; font-family:Arial, Helvetica, sans-serif; font-size:16px; line-height:1.55; margin:0 0 28px;">Use this code to sign in to Pair Pad. It expires in 10 minutes.</p>
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 28px;">
+                  <tr>
+                    <td align="center" style="background-color:#ecfdf5; border:1px solid #a7f3d0; border-radius:10px; color:#064e3b; font-family:'Courier New', Courier, monospace; font-size:32px; font-weight:700; letter-spacing:10px; padding:20px 14px 20px 24px;">${code}</td>
+                  </tr>
+                </table>
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-top:1px solid #e1e8e4;">
+                  <tr>
+                    <td style="padding-top:24px;">
+                      <p style="color:#52615b; font-family:Arial, Helvetica, sans-serif; font-size:14px; line-height:1.6; margin:0;">If you did not request this code, you can safely ignore this email. Never share this code with anyone.</p>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+            <tr>
+              <td align="center" style="color:#718079; font-family:Arial, Helvetica, sans-serif; font-size:12px; line-height:1.5; padding:24px 16px 0;">&copy; ${year} Pair Pad<br />Code together, live.</td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`;
+}
+
 export function normalizeEmail(value: string): string | null {
   const email = value.trim().toLowerCase();
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 254 ? email : null;
@@ -72,6 +128,7 @@ export async function sendEmailOtp(email: string, code: string): Promise<void> {
       to: [email],
       subject: "Your Pair Pad sign-in code",
       text: `Your Pair Pad sign-in code is ${code}. It expires in 10 minutes. If you did not request it, you can ignore this email.`,
+      html: otpEmailHtml(code),
     }),
   });
 
