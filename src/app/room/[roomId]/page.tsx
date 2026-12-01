@@ -19,11 +19,19 @@ import {
   isExecutable,
   isLivePreviewLanguage,
   isProLanguage,
-  normalizeLanguage,
   type DisplayLanguage,
 } from "@/lib/languages";
 import { buildPreviewDoc } from "@/lib/htmlPreview";
 import SidePanel, { type ChatMessage } from "./SidePanel";
+import {
+  IDLE_RUN,
+  RUN_REQUEST_TIMEOUT_MS,
+  RUN_STALE_AFTER_MS,
+  isRunAbandoned,
+  readLanguage,
+  readRunState,
+  type RunState,
+} from "./runState";
 import { recordRoomVisit } from "@/app/rooms/actions";
 import { trackEvent } from "./actions";
 import styles from "./room.module.css";
@@ -33,51 +41,14 @@ type Language = DisplayLanguage;
 const WS_URL = process.env.NEXT_PUBLIC_WS_URL ?? "ws://localhost:1234";
 const DEFAULT_LANGUAGE: Language = "javascript";
 
-type ExecuteResponse = {
-  stdout: string;
-  stderr: string;
-  exitCode: number | null;
-  signal: string | null;
-  timedOut: boolean;
-  durationMs: number;
-};
-
 // "820ms" below 1s (where the extra precision is the useful part), "4.3s"
 // above it (where nobody needs millisecond precision).
 function formatDuration(ms: number): string {
   return ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`;
 }
 
-// Shared across every client in the room via a Y.Map on the same document
-// used for the code - running, the result, and who ran it all broadcast for
-// free through the sync infrastructure already in place, no separate
-// message type or server relay needed.
-type ExecutionState = {
-  status: "idle" | "running" | "done" | "error";
-  language: Language;
-  result: ExecuteResponse | null;
-  error: string | null;
-  requestedBy: string | null;
-};
-
-const IDLE_EXECUTION_STATE: ExecutionState = {
-  status: "idle",
-  language: DEFAULT_LANGUAGE,
-  result: null,
-  error: null,
-  requestedBy: null,
-};
-
-function readExecutionState(map: Y.Map<unknown>): ExecutionState {
-  return {
-    status: (map.get("status") as ExecutionState["status"]) ?? "idle",
-    // A room saved before a language was removed can still hold its old id.
-    language: normalizeLanguage(map.get("language")) ?? DEFAULT_LANGUAGE,
-    result: (map.get("result") as ExecuteResponse) ?? null,
-    error: (map.get("error") as string) ?? null,
-    requestedBy: (map.get("requestedBy") as string) ?? null,
-  };
-}
+// The run state and language are shared across every client in the room via
+// a Y.Map on the same document used for the code - see runState.ts.
 
 type ConnectionStatus = "connecting" | "connected" | "disconnected";
 
@@ -216,7 +187,17 @@ export default function RoomPage() {
   // Set when the collab server rejects the join outright (room at capacity)
   // rather than just disconnecting - see server/collab-server.mjs.
   const [roomFullReason, setRoomFullReason] = useState<string | null>(null);
-  const [execution, setExecution] = useState<ExecutionState>(IDLE_EXECUTION_STATE);
+  const [run, setRun] = useState<RunState>(IDLE_RUN);
+  const [language, setLanguage] = useState<Language>(DEFAULT_LANGUAGE);
+  // Whether the provider has finished its initial sync with the server, and
+  // every awareness client id currently present (including this one's) -
+  // together they decide whether a "running" run's runner is still here.
+  const [synced, setSynced] = useState(false);
+  const [presentClientIds, setPresentClientIds] = useState<ReadonlySet<number>>(new Set());
+  // Set by a timer RUN_STALE_AFTER_MS after this client first sees a run,
+  // measured on this client's own clock so clock skew between machines
+  // can't make a fresh run look stale.
+  const [timedOutRunKey, setTimedOutRunKey] = useState<string | null>(null);
   // HTML/CSS/JS's live preview - client-side only, never touches yExecution.
   const [htmlPreviewSrc, setHtmlPreviewSrc] = useState("");
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
@@ -228,6 +209,23 @@ export default function RoomPage() {
   const yChatRef = useRef<Y.Array<ChatMessage> | null>(null);
   const providerRef = useRef<WebsocketProvider | null>(null);
   const identityRef = useRef<UserIdentity | null>(null);
+
+  // A run nobody is going to finish: its runner left, or it's gone
+  // unanswered for too long. Only trusted while this client is connected
+  // and synced - a disconnected client loses every remote awareness state,
+  // which would otherwise make every run look abandoned.
+  const runKey = run.status === "running" ? (run.runId ?? "legacy") : null;
+  useEffect(() => {
+    if (!runKey) return;
+    const timer = setTimeout(() => setTimedOutRunKey(runKey), RUN_STALE_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [runKey]);
+  const runInterrupted =
+    run.status === "running" &&
+    synced &&
+    connectionStatus === "connected" &&
+    (timedOutRunKey === runKey || isRunAbandoned(run, presentClientIds));
+  const running = run.status === "running" && !runInterrupted;
 
   const unreadChatCount = panelOpen ? 0 : Math.max(0, chatMessages.length - lastSeenChatCount);
 
@@ -265,6 +263,7 @@ export default function RoomPage() {
     // Clears a stale message if this effect re-runs for a different roomId.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setRoomFullReason(null);
+    setSynced(false);
     const ydoc = new Y.Doc();
     const provider = new WebsocketProvider(WS_URL, roomId, ydoc);
     const ytext = ydoc.getText("monaco");
@@ -281,20 +280,27 @@ export default function RoomPage() {
     }
     provider.on("status", ({ status }: { status: ConnectionStatus }) => setConnectionStatus(status));
     provider.on("closed", ({ reason }: { code: number; reason: string }) => setRoomFullReason(reason));
+    // Fires true after each (re)connect's initial sync, false on disconnect.
+    provider.on("sync", (isSynced: boolean) => setSynced(isSynced));
 
     const updateRemoteUsers = () => {
       const next: Record<number, UserIdentity> = {};
-      provider.awareness.getStates().forEach((state, clientId) => {
+      const states = provider.awareness.getStates();
+      states.forEach((state, clientId) => {
         if (clientId === ydoc.clientID) return;
         const user = (state as { user?: UserIdentity }).user;
         if (user?.name && user?.color) next[clientId] = user;
       });
       setRemoteUsers(next);
+      setPresentClientIds(new Set(states.keys()));
     };
     provider.awareness.on("change", updateRemoteUsers);
     updateRemoteUsers();
 
-    const updateExecutionState = () => setExecution(readExecutionState(yExecution));
+    const updateExecutionState = () => {
+      setRun(readRunState(yExecution));
+      setLanguage(readLanguage(yExecution));
+    };
     yExecution.observe(updateExecutionState);
     updateExecutionState();
 
@@ -342,7 +348,7 @@ export default function RoomPage() {
   // Debounced live preview for HTML/CSS/JS: reads from the same Yjs-synced
   // Monaco model everyone's editing, for local and remote edits alike.
   useEffect(() => {
-    if (!editorInstance || !isLivePreviewLanguage(execution.language)) return;
+    if (!editorInstance || !isLivePreviewLanguage(language)) return;
     // Seeds immediately on entering html mode, not just on future edits.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setHtmlPreviewSrc(editorInstance.getValue());
@@ -356,7 +362,7 @@ export default function RoomPage() {
       disposable.dispose();
       clearTimeout(debounceTimer);
     };
-  }, [editorInstance, execution.language]);
+  }, [editorInstance, language]);
 
   // KNOWN LIMITATION: if two people change the language at nearly the same
   // moment, each locally swaps in their own new default, and Yjs's CRDT -
@@ -376,7 +382,7 @@ export default function RoomPage() {
     // ytext, which would make an untouched default fail to match itself.
     const normalize = (s: string) => s.replace(/\r\n/g, "\n");
     const ytext = ydoc.getText("monaco");
-    const previousLanguage = readExecutionState(yExecution).language;
+    const previousLanguage = readLanguage(yExecution);
     const currentText = normalize(ytext.toString());
     const isUntouched = currentText.length === 0 || currentText === normalize(defaultCodeFor(previousLanguage));
 
@@ -397,17 +403,17 @@ export default function RoomPage() {
   function handleResetToDefault() {
     if (isViewOnly || !editorInstance) return;
     const confirmed = window.confirm(
-      `Reset the shared code to the default ${execution.language} template? This replaces what's in the editor for everyone in the room right now.`
+      `Reset the shared code to the default ${language} template? This replaces what's in the editor for everyone in the room right now.`
     );
     if (!confirmed) return;
-    editorInstance.getModel()?.setValue(defaultCodeFor(execution.language));
-    trackEvent("code_reset", roomId, { language: execution.language }).catch(() => {});
+    editorInstance.getModel()?.setValue(defaultCodeFor(language));
+    trackEvent("code_reset", roomId, { language: language }).catch(() => {});
   }
 
   async function handleRun() {
     const ydoc = ydocRef.current;
     const yExecution = yExecutionRef.current;
-    if (!ydoc || !yExecution || !identity || isViewOnly || !isExecutable(execution.language)) return;
+    if (!ydoc || !yExecution || !identity || isViewOnly || running || !isExecutable(language)) return;
 
     // Handled before touching yExecution: that state is shared, so a free
     // user's rejected run would otherwise show an error to the whole room.
@@ -416,23 +422,37 @@ export default function RoomPage() {
       return;
     }
 
+    // Also replaces an interrupted run - see runInterrupted above.
+    const runId = crypto.randomUUID();
     ydoc.transact(() => {
       yExecution.set("status", "running");
+      yExecution.set("runId", runId);
+      yExecution.set("runnerClientId", ydoc.clientID);
       yExecution.set("requestedBy", identity.name);
       yExecution.set("result", null);
       yExecution.set("error", null);
     });
 
+    // Writes this run's outcome only if it's still the room's current run -
+    // someone may have replaced it after it looked stale to them, and the
+    // room may have been left (ydoc destroyed) while the request was out.
+    const finishRun = (apply: () => void) => {
+      if (ydocRef.current !== ydoc) return;
+      ydoc.transact(() => {
+        if (yExecution.get("runId") === runId) apply();
+      });
+    };
+
     try {
       const code = editorInstance?.getValue() ?? "";
-      const language = readExecutionState(yExecution).language;
       const res = await fetch("/api/execute", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code, language, roomId }),
+        body: JSON.stringify({ code, language: readLanguage(yExecution), roomId }),
+        signal: AbortSignal.timeout(RUN_REQUEST_TIMEOUT_MS),
       });
       const data = await res.json();
-      ydoc.transact(() => {
+      finishRun(() => {
         if (!res.ok) {
           yExecution.set("status", "error");
           yExecution.set("error", data.error ?? `Request failed with status ${res.status}`);
@@ -441,10 +461,14 @@ export default function RoomPage() {
           yExecution.set("result", data);
         }
       });
-    } catch {
-      ydoc.transact(() => {
+    } catch (err) {
+      const timedOut = err instanceof DOMException && err.name === "TimeoutError";
+      finishRun(() => {
         yExecution.set("status", "error");
-        yExecution.set("error", "Could not reach the execution service.");
+        yExecution.set(
+          "error",
+          timedOut ? "The execution service took too long to respond." : "Could not reach the execution service."
+        );
       });
     }
   }
@@ -505,11 +529,10 @@ export default function RoomPage() {
     }
   }
 
-  const running = execution.status === "running";
   // Whoever clicks Run needs Pro for a Pro language, not the room's host.
   // Not flagged while the session is still loading, so a Pro user doesn't
   // see the lock flash on page load.
-  const needsPro = isProLanguage(execution.language) && !isPro && sessionStatus !== "loading";
+  const needsPro = isProLanguage(language) && !isPro && sessionStatus !== "loading";
   const activeUsers = identity ? [identity, ...Object.values(remoteUsers)] : Object.values(remoteUsers);
 
   return (
@@ -643,7 +666,7 @@ export default function RoomPage() {
         <div className={styles.controls}>
           <select
             className={styles.select}
-            value={execution.language}
+            value={language}
             disabled={isViewOnly}
             onChange={(e) => handleLanguageChange(e.target.value as Language)}
           >
@@ -657,11 +680,11 @@ export default function RoomPage() {
             className={styles.resetButton}
             onClick={handleResetToDefault}
             disabled={isViewOnly}
-            title={`Replace the shared code with the default ${execution.language} template`}
+            title={`Replace the shared code with the default ${language} template`}
           >
             ↺ Reset
           </button>
-          {isLivePreviewLanguage(execution.language) ? (
+          {isLivePreviewLanguage(language) ? (
             <span className={styles.livePreviewBadge} title="Updates automatically as the code changes">
               ● Live preview
             </span>
@@ -669,14 +692,14 @@ export default function RoomPage() {
             <button
               className={styles.runButton}
               onClick={handleRun}
-              disabled={running || isViewOnly || !isExecutable(execution.language)}
+              disabled={running || isViewOnly || !isExecutable(language)}
               title={
                 isViewOnly
                   ? "Read-only link - can't run code"
-                  : !isExecutable(execution.language)
-                    ? `Execution isn't supported for ${execution.language} yet`
+                  : !isExecutable(language)
+                    ? `Execution isn't supported for ${language} yet`
                     : needsPro
-                      ? `Running ${execution.language} is a Pro feature - upgrade to run it`
+                      ? `Running ${language} is a Pro feature - upgrade to run it`
                       : undefined
               }
             >
@@ -717,12 +740,12 @@ export default function RoomPage() {
         </div>
       </header>
 
-      <div className={isLivePreviewLanguage(execution.language) ? `${styles.body} ${styles.bodyPreview}` : styles.body}>
+      <div className={isLivePreviewLanguage(language) ? `${styles.body} ${styles.bodyPreview}` : styles.body}>
         <div className={styles.editorWrap} data-theme={theme}>
           {monacoReady ? (
             <Editor
               height="100%"
-              language={execution.language}
+              language={language}
               theme={theme === "light" ? "vs" : "vs-dark"}
               onMount={handleEditorMount}
               options={{
@@ -737,7 +760,7 @@ export default function RoomPage() {
           )}
         </div>
 
-        {isLivePreviewLanguage(execution.language) ? (
+        {isLivePreviewLanguage(language) ? (
           <div className={`${styles.outputWrap} ${styles.previewWrap}`}>
             <div className={styles.outputHeader}>
               <span>Preview</span>
@@ -755,36 +778,42 @@ export default function RoomPage() {
           <div className={styles.outputWrap}>
             <div className={styles.outputHeader}>
               <span>Output</span>
-              {execution.requestedBy && (running || execution.result || execution.error) && (
-                <span className={styles.requestedBy}>run by {execution.requestedBy}</span>
+              {run.status !== "idle" && run.requestedBy && (
+                <span className={styles.requestedBy}>run by {run.requestedBy}</span>
               )}
-              {execution.result && (
+              {run.status === "done" && (
                 <span className={styles.exitCode}>
-                  exit code: {execution.result.exitCode ?? "-"}
-                  {execution.result.timedOut && " (timed out)"}
+                  exit code: {run.result.exitCode ?? "-"}
+                  {run.result.timedOut && " (timed out)"}
                   {" · "}
-                  {formatDuration(execution.result.durationMs)}
+                  {formatDuration(run.result.durationMs)}
                 </span>
               )}
             </div>
             <pre className={styles.output}>
               {running && <span className={styles.placeholder}>Running…</span>}
-              {!running && execution.error && <span className={styles.stderr}>{execution.error}</span>}
-              {!running && !execution.error && execution.result && (
+              {runInterrupted && (
+                <span className={styles.stderr}>
+                  This run was interrupted - {run.requestedBy ?? "whoever started it"} left the room or it stopped
+                  responding. Run it again to see output.
+                </span>
+              )}
+              {run.status === "error" && <span className={styles.stderr}>{run.error}</span>}
+              {run.status === "done" && (
                 <>
-                  {execution.result.stdout}
-                  {execution.result.stderr && (
+                  {run.result.stdout}
+                  {run.result.stderr && (
                     <span className={styles.stderr}>
-                      {execution.result.stdout ? "\n" : ""}
-                      {execution.result.stderr}
+                      {run.result.stdout ? "\n" : ""}
+                      {run.result.stderr}
                     </span>
                   )}
-                  {!execution.result.stdout && !execution.result.stderr && (
+                  {!run.result.stdout && !run.result.stderr && (
                     <span className={styles.placeholder}>(no output)</span>
                   )}
                 </>
               )}
-              {!running && !execution.error && !execution.result && (
+              {run.status === "idle" && (
                 <span className={styles.placeholder}>Run your code to see output here.</span>
               )}
             </pre>
