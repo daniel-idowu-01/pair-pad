@@ -1,5 +1,6 @@
 import { getEventsCollection, getUsersCollection, type EventDoc } from "@/lib/mongo";
 import { isEventType, type EventType } from "@/lib/analytics";
+import { activeProFilter } from "@/lib/billing";
 
 export type EventTypeCount = { type: string; count: number };
 export type LanguageRunStats = {
@@ -71,7 +72,7 @@ export async function loadAdminStats(): Promise<AdminStats> {
       events.countDocuments({}),
       countDistinct("roomId"),
       countDistinct("userId"),
-      users.countDocuments({ plan: "pro", status: "active" }),
+      users.countDocuments(activeProFilter()),
       events.aggregate([{ $group: { _id: "$type", count: { $sum: 1 } } }, { $sort: { count: -1 } }]).toArray(),
       events
         .aggregate([

@@ -51,10 +51,25 @@ const WEBRTC_PATH_PREFIX = "/webrtc/";
 const signalingRooms = new Map();
 
 let documents = null; // Mongo collection, or null if persistence is unavailable
-// "rooms" is the Next.js app's collection (src/lib/mongo.ts) - a row with
-// visitorIsPro: true means a Pro user has visited this room, which lifts the
-// free-tier cap above. Read-only from here.
+// "rooms" (visit history) and "users" (billing) are the Next.js app's
+// collections (src/lib/mongo.ts). A room whose visitors include a currently
+// active Pro user has the free-tier cap above lifted. Read-only from here.
 let roomsCollection = null;
+let usersCollection = null;
+
+// Mirrors activeProFilter() in src/lib/billing.ts (this file can't import
+// TypeScript) - change both together.
+const PRO_GRACE_PERIOD_MS = 3 * 24 * 60 * 60 * 1000;
+function activeProFilter(now = new Date()) {
+  return {
+    plan: "pro",
+    status: "active",
+    $or: [
+      { currentPeriodEnd: null },
+      { currentPeriodEnd: { $gt: new Date(now.getTime() - PRO_GRACE_PERIOD_MS) } },
+    ],
+  };
+}
 
 // Retried: Docker's restart policy can bring Mongo back up after this
 // process starts, so the first attempt can legitimately lose that race.
@@ -68,6 +83,7 @@ async function connectToMongo() {
       await client.connect();
       documents = client.db().collection("documents");
       roomsCollection = client.db().collection("rooms");
+      usersCollection = client.db().collection("users");
       console.log(`Connected to MongoDB (${MONGODB_URI})`);
       return;
     } catch (err) {
@@ -99,12 +115,21 @@ async function loadDocState(name) {
 }
 
 // Only called once a room is already at FREE_ROOM_CAP, so normal-sized
-// rooms never pay for this query. Fails open on error - a Mongo hiccup
+// rooms never pay for these queries. Fails open on error - a Mongo hiccup
 // shouldn't block someone from joining.
+//
+// Checks each signed-in visitor's plan as it is now, not as it was when
+// they last visited - so a visitor who has since downgraded no longer keeps
+// the room unlocked.
 async function isRoomUnlocked(name) {
-  if (!roomsCollection) return true;
+  if (!roomsCollection || !usersCollection) return true;
   try {
-    const proVisitor = await roomsCollection.findOne({ roomId: name, visitorIsPro: true });
+    const visitorIds = await roomsCollection.distinct("ownerId", { roomId: name });
+    if (visitorIds.length === 0) return false;
+    const proVisitor = await usersCollection.findOne(
+      { _id: { $in: visitorIds }, ...activeProFilter() },
+      { projection: { _id: 1 } }
+    );
     return proVisitor != null;
   } catch (err) {
     console.error(`Failed to check unlock status for room "${name}":`, err.message);

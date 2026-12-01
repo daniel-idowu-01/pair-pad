@@ -30,11 +30,9 @@ export type RoomHistoryDoc = {
   roomId: string;
   firstVisitedAt: Date;
   lastVisitedAt: Date;
-  // Whether this visitor was on Pro at last visit - lets
-  // server/collab-server.mjs's isRoomUnlocked() check plan status without
-  // that process reading the "users" collection itself. Optional since rows
-  // written before this field existed won't have it.
-  visitorIsPro?: boolean;
+  // Older rows may still carry a `visitorIsPro` flag - no longer written or
+  // read. server/collab-server.mjs's isRoomUnlocked() checks each visitor's
+  // current plan in "users" instead, so a downgrade takes effect at once.
 };
 
 export async function getRoomsCollection(): Promise<Collection<RoomHistoryDoc>> {
