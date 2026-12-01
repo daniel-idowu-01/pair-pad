@@ -14,6 +14,14 @@ import type { UserIdentity } from "@/lib/identity";
  */
 
 const ICE_SERVERS: RTCIceServer[] = [{ urls: "stun:stun.l.google.com:19302" }];
+const WS_URL = process.env.NEXT_PUBLIC_WS_URL ?? "ws://localhost:1234";
+
+// Signaling reconnects back off 1s, 2s, 4s, 8s, then 10s - about 35s in
+// total before the call is marked failed.
+const MAX_RECONNECT_ATTEMPTS = 6;
+function reconnectDelayMs(attempt: number): number {
+  return Math.min(1000 * 2 ** (attempt - 1), 10_000);
+}
 
 type SignalPayload = RTCSessionDescriptionInit | { candidate: RTCIceCandidateInit };
 
@@ -23,9 +31,30 @@ type ServerMessage =
   | { type: "peer-left"; peerId: string }
   | { type: "signal"; from: string; data: SignalPayload };
 
-type PeerState = {
+/**
+ * The call as one state:
+ *
+ *   idle -> acquiring-media -> signaling -> in-call <-> signaling (reconnecting)
+ *                    \               \
+ *                     failed (media)  failed (signaling, after retries)
+ */
+export type CallPhase =
+  | { kind: "idle" }
+  | { kind: "acquiring-media" }
+  // Connecting to the signaling server - for the first time, or again after
+  // losing it mid-call (reconnecting: true).
+  | { kind: "signaling"; reconnecting: boolean }
+  | { kind: "in-call" }
+  | { kind: "failed"; reason: "media" | "signaling"; message: string };
+
+// "reconnecting" is ICE's transient "disconnected", which often recovers on
+// its own; a peer whose connection fails outright is removed instead.
+export type PeerStatus = "connecting" | "connected" | "reconnecting";
+
+export type PeerState = {
   stream: MediaStream | null;
   identity: UserIdentity | null;
+  status: PeerStatus;
 };
 
 type MeshPeer = {
@@ -35,7 +64,21 @@ type MeshPeer = {
   ignoreOffer: boolean;
 };
 
-const WS_URL = process.env.NEXT_PUBLIC_WS_URL ?? "ws://localhost:1234";
+const IDLE: CallPhase = { kind: "idle" };
+
+function mediaErrorMessage(err: unknown): string {
+  const name = err instanceof DOMException ? err.name : "";
+  switch (name) {
+    case "NotAllowedError":
+      return "Camera/microphone access was blocked. Allow it in your browser's site settings, then try again.";
+    case "NotFoundError":
+      return "No camera or microphone was found.";
+    case "NotReadableError":
+      return "Your camera or microphone is being used by another app.";
+    default:
+      return "Could not access your camera/microphone.";
+  }
+}
 
 export function useWebRTCMesh({
   roomId,
@@ -46,16 +89,16 @@ export function useWebRTCMesh({
   identity: UserIdentity | null;
   active: boolean;
 }) {
+  const [phase, setPhase] = useState<CallPhase>(IDLE);
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [peers, setPeers] = useState<Map<string, PeerState>>(new Map());
   const [micEnabled, setMicEnabled] = useState(true);
   const [camEnabled, setCamEnabled] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  // Bumped by retry() to restart the whole call from scratch.
+  const [attemptKey, setAttemptKey] = useState(0);
 
-  const localStreamRef = useRef<MediaStream | null>(null);
-  const socketRef = useRef<WebSocket | null>(null);
-  const meshPeersRef = useRef<Map<string, MeshPeer>>(new Map());
-  const myPeerIdRef = useRef<string | null>(null);
+  // Read at each (re)join rather than an effect dependency - a name change
+  // shouldn't tear down a call in progress.
   const identityRef = useRef(identity);
   useEffect(() => {
     identityRef.current = identity;
@@ -65,11 +108,21 @@ export function useWebRTCMesh({
     if (!active) return;
 
     let cancelled = false;
+    let socket: WebSocket | null = null;
+    let myPeerId: string | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+    let failedAttempts = 0;
+    let hasJoined = false;
+    let stream: MediaStream | null = null;
+    const meshPeers = new Map<string, MeshPeer>();
 
-    function setPeerState(peerId: string, patch: Partial<PeerState>) {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setPhase({ kind: "acquiring-media" });
+
+    function patchPeerState(peerId: string, patch: Partial<PeerState>) {
       setPeers((prev) => {
         const next = new Map(prev);
-        next.set(peerId, { ...(next.get(peerId) ?? { stream: null, identity: null }), ...patch });
+        next.set(peerId, { ...(next.get(peerId) ?? { stream: null, identity: null, status: "connecting" }), ...patch });
         return next;
       });
     }
@@ -84,23 +137,26 @@ export function useWebRTCMesh({
     }
 
     function sendSignal(to: string, data: SignalPayload) {
-      const socket = socketRef.current;
-      const from = myPeerIdRef.current;
-      if (!socket || socket.readyState !== WebSocket.OPEN || !from) return;
-      socket.send(JSON.stringify({ type: "signal", to, from, data }));
+      if (!socket || socket.readyState !== WebSocket.OPEN || !myPeerId) return;
+      socket.send(JSON.stringify({ type: "signal", to, from: myPeerId, data }));
     }
 
     function closePeer(peerId: string) {
-      meshPeersRef.current.get(peerId)?.pc.close();
-      meshPeersRef.current.delete(peerId);
+      meshPeers.get(peerId)?.pc.close();
+      meshPeers.delete(peerId);
       removePeerState(peerId);
     }
 
-    function createPeer(peerId: string, identity: UserIdentity | null, polite: boolean): MeshPeer {
+    function closeAllPeers() {
+      for (const peerId of Array.from(meshPeers.keys())) closePeer(peerId);
+    }
+
+    function createPeer(peerId: string, peerIdentity: UserIdentity | null, polite: boolean) {
+      // A peer we already have (e.g. a duplicate peer-joined) - keep it.
+      if (meshPeers.has(peerId)) return;
       const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
       const mesh: MeshPeer = { pc, polite, makingOffer: false, ignoreOffer: false };
 
-      const stream = localStreamRef.current;
       if (stream) {
         for (const track of stream.getTracks()) pc.addTrack(track, stream);
       }
@@ -122,22 +178,30 @@ export function useWebRTCMesh({
       };
 
       pc.ontrack = (event) => {
-        setPeerState(peerId, { stream: event.streams[0] ?? null, identity });
+        patchPeerState(peerId, { stream: event.streams[0] ?? null });
       };
 
       pc.onconnectionstatechange = () => {
-        if (pc.connectionState === "failed" || pc.connectionState === "closed") {
-          closePeer(peerId);
+        switch (pc.connectionState) {
+          case "connected":
+            patchPeerState(peerId, { status: "connected" });
+            break;
+          case "disconnected":
+            patchPeerState(peerId, { status: "reconnecting" });
+            break;
+          case "failed":
+          case "closed":
+            closePeer(peerId);
+            break;
         }
       };
 
-      setPeerState(peerId, { identity });
-      meshPeersRef.current.set(peerId, mesh);
-      return mesh;
+      meshPeers.set(peerId, mesh);
+      patchPeerState(peerId, { identity: peerIdentity, status: "connecting" });
     }
 
     async function handleSignal(peerId: string, data: SignalPayload) {
-      const mesh = meshPeersRef.current.get(peerId);
+      const mesh = meshPeers.get(peerId);
       if (!mesh) return;
       const { pc } = mesh;
 
@@ -161,38 +225,23 @@ export function useWebRTCMesh({
       }
     }
 
-    async function start() {
-      let stream: MediaStream;
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
-      } catch {
-        if (!cancelled) setError("Could not access your camera/microphone. Check browser permissions.");
-        return;
-      }
-      if (cancelled) {
-        stream.getTracks().forEach((t) => t.stop());
-        return;
-      }
+    function connectSignaling() {
+      if (cancelled) return;
+      // A fresh id per connection, never reused: the server removes a peer
+      // by id when its socket closes, so rejoining under the old id could
+      // have the old socket's late close evict the new entry.
+      const peerId = crypto.randomUUID();
+      myPeerId = peerId;
+      const ws = new WebSocket(`${WS_URL}/webrtc/${roomId}`);
+      socket = ws;
 
-      localStreamRef.current = stream;
-      setLocalStream(stream);
-      setError(null);
-
-      const myPeerId = crypto.randomUUID();
-      myPeerIdRef.current = myPeerId;
-
-      const socket = new WebSocket(`${WS_URL}/webrtc/${roomId}`);
-      socketRef.current = socket;
-
-      socket.onopen = () => {
-        if (cancelled) return;
-        socket.send(
-          JSON.stringify({ type: "join", peerId: myPeerId, identity: identityRef.current })
-        );
+      ws.onopen = () => {
+        if (cancelled || socket !== ws) return;
+        ws.send(JSON.stringify({ type: "join", peerId, identity: identityRef.current }));
       };
 
-      socket.onmessage = (event) => {
-        if (cancelled) return;
+      ws.onmessage = (event) => {
+        if (cancelled || socket !== ws) return;
         let msg: ServerMessage;
         try {
           msg = JSON.parse(event.data);
@@ -202,14 +251,15 @@ export function useWebRTCMesh({
 
         switch (msg.type) {
           case "peers":
-            // We just joined - offer to everyone already here.
-            for (const peer of msg.peers) {
-              createPeer(peer.peerId, peer.identity, myPeerId < peer.peerId);
-            }
+            // Joined (or rejoined) - offer to everyone already here.
+            hasJoined = true;
+            failedAttempts = 0;
+            setPhase({ kind: "in-call" });
+            for (const peer of msg.peers) createPeer(peer.peerId, peer.identity, peerId < peer.peerId);
             break;
           case "peer-joined":
             // They'll offer to us; just get a connection ready.
-            createPeer(msg.peerId, msg.identity, myPeerId < msg.peerId);
+            createPeer(msg.peerId, msg.identity, peerId < msg.peerId);
             break;
           case "peer-left":
             closePeer(msg.peerId);
@@ -220,43 +270,88 @@ export function useWebRTCMesh({
         }
       };
 
-      socket.onerror = () => {
-        if (!cancelled) setError("Could not reach the video signaling service.");
+      // onclose also follows a failed connection attempt (after onerror), so
+      // it's the single place both "lost it" and "couldn't reach it" land.
+      ws.onclose = () => {
+        if (cancelled || socket !== ws) return;
+        socket = null;
+        myPeerId = null;
+        // The server has dropped us from the roster and told everyone else
+        // we left, so these connections are dead either way - rejoining
+        // rebuilds them from the fresh roster.
+        closeAllPeers();
+        failedAttempts += 1;
+        if (failedAttempts > MAX_RECONNECT_ATTEMPTS) {
+          setPhase({
+            kind: "failed",
+            reason: "signaling",
+            message: "Could not reach the video signaling service.",
+          });
+          return;
+        }
+        setPhase({ kind: "signaling", reconnecting: hasJoined });
+        reconnectTimer = setTimeout(connectSignaling, reconnectDelayMs(failedAttempts));
       };
+    }
+
+    async function start() {
+      let acquired: MediaStream;
+      try {
+        acquired = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+      } catch (err) {
+        if (!cancelled) setPhase({ kind: "failed", reason: "media", message: mediaErrorMessage(err) });
+        return;
+      }
+      if (cancelled) {
+        acquired.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      stream = acquired;
+      setLocalStream(acquired);
+      setPhase({ kind: "signaling", reconnecting: false });
+      connectSignaling();
     }
 
     start();
 
     return () => {
       cancelled = true;
-      socketRef.current?.close();
-      socketRef.current = null;
-      // Deliberately reading the live ref, not a snapshot, for teardown.
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-      for (const peerId of Array.from(meshPeersRef.current.keys())) closePeer(peerId);
-      localStreamRef.current?.getTracks().forEach((t) => t.stop());
-      localStreamRef.current = null;
+      clearTimeout(reconnectTimer);
+      socket?.close();
+      socket = null;
+      closeAllPeers();
+      stream?.getTracks().forEach((t) => t.stop());
       setLocalStream(null);
       setPeers(new Map());
-      myPeerIdRef.current = null;
+      // A rejoin gets fresh tracks, which start enabled - reset to match.
+      setMicEnabled(true);
+      setCamEnabled(true);
+      setPhase(IDLE);
     };
-  }, [active, roomId]);
+  }, [active, roomId, attemptKey]);
 
   function toggleMic() {
-    const stream = localStreamRef.current;
-    if (!stream) return;
+    if (!localStream) return;
     const next = !micEnabled;
-    stream.getAudioTracks().forEach((t) => (t.enabled = next));
+    localStream.getAudioTracks().forEach((t) => (t.enabled = next));
     setMicEnabled(next);
   }
 
   function toggleCam() {
-    const stream = localStreamRef.current;
-    if (!stream) return;
+    if (!localStream) return;
     const next = !camEnabled;
-    stream.getVideoTracks().forEach((t) => (t.enabled = next));
+    localStream.getVideoTracks().forEach((t) => (t.enabled = next));
     setCamEnabled(next);
   }
 
-  return { localStream, peers, micEnabled, camEnabled, toggleMic, toggleCam, error };
+  return {
+    phase: active ? phase : IDLE,
+    localStream,
+    peers,
+    micEnabled,
+    camEnabled,
+    toggleMic,
+    toggleCam,
+    retry: () => setAttemptKey((k) => k + 1),
+  };
 }

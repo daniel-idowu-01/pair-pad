@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { UserIdentity } from "@/lib/identity";
-import { useWebRTCMesh } from "./useWebRTCMesh";
+import { useWebRTCMesh, type CallPhase, type PeerStatus } from "./useWebRTCMesh";
 import { trackEvent } from "./actions";
 import styles from "./room.module.css";
 
@@ -24,6 +24,26 @@ type SidePanelProps = {
 };
 
 type PanelTab = "chat" | "video";
+
+const PEER_STATUS_SUFFIX: Record<PeerStatus, string> = {
+  connecting: " · connecting…",
+  connected: "",
+  reconnecting: " · reconnecting…",
+};
+
+// The line under the video grid - null once there's nothing to say.
+function callStatusText(phase: CallPhase, peerCount: number): string | null {
+  switch (phase.kind) {
+    case "acquiring-media":
+      return "Waiting for camera/microphone access…";
+    case "signaling":
+      return phase.reconnecting ? "Lost the call connection - reconnecting…" : "Joining the call…";
+    case "in-call":
+      return peerCount === 0 ? "You're the only one here. Others will appear when they join." : null;
+    default:
+      return null;
+  }
+}
 
 // A <video> bound to a MediaStream - srcObject isn't a plain HTML attribute,
 // so it has to be set imperatively rather than passed as a prop.
@@ -132,7 +152,19 @@ export default function SidePanel({ open, onClose, roomId, identity, messages, o
       </div>
 
       <div className={styles.panelBody} hidden={activeTab !== "video"}>
-        {joinedVideo ? (
+        {joinedVideo && mesh.phase.kind === "failed" ? (
+          <div className={styles.videoJoinWrap}>
+            <p className={styles.stderr}>{mesh.phase.message}</p>
+            <div className={styles.videoControls}>
+              <button type="button" className={styles.modalPrimaryButton} onClick={mesh.retry}>
+                Try again
+              </button>
+              <button type="button" className={styles.leaveCallButton} onClick={() => setJoinedVideo(false)}>
+                Leave call
+              </button>
+            </div>
+          </div>
+        ) : joinedVideo ? (
           <>
             <div className={styles.videoGrid}>
               <VideoTile stream={mesh.localStream} label={`${identity?.name ?? "You"} (you)`} muted />
@@ -140,17 +172,19 @@ export default function SidePanel({ open, onClose, roomId, identity, messages, o
                 <VideoTile
                   key={peerId}
                   stream={peer.stream}
-                  label={peer.identity?.name ?? "Guest"}
+                  label={`${peer.identity?.name ?? "Guest"}${PEER_STATUS_SUFFIX[peer.status]}`}
                   color={peer.identity?.color}
                 />
               ))}
             </div>
-            {mesh.error && <p className={styles.stderr}>{mesh.error}</p>}
+            {callStatusText(mesh.phase, remotePeers.length) && (
+              <p className={styles.placeholder}>{callStatusText(mesh.phase, remotePeers.length)}</p>
+            )}
             <div className={styles.videoControls}>
-              <button type="button" className={styles.copyButton} onClick={mesh.toggleMic}>
+              <button type="button" className={styles.copyButton} onClick={mesh.toggleMic} disabled={!mesh.localStream}>
                 {mesh.micEnabled ? "Mute" : "Unmute"}
               </button>
-              <button type="button" className={styles.copyButton} onClick={mesh.toggleCam}>
+              <button type="button" className={styles.copyButton} onClick={mesh.toggleCam} disabled={!mesh.localStream}>
                 {mesh.camEnabled ? "Camera off" : "Camera on"}
               </button>
               <button type="button" className={styles.leaveCallButton} onClick={() => setJoinedVideo(false)}>
