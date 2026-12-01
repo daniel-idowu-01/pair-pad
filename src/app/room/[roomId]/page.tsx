@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { signOut, useSession } from "next-auth/react";
+import { signOut } from "next-auth/react";
 import Editor, { OnMount, loader as monacoLoader } from "@monaco-editor/react";
 import * as Y from "yjs";
 import { WebsocketProvider } from "y-websocket";
@@ -12,7 +12,7 @@ import {
   getThemeSnapshot,
   subscribeToTheme,
 } from "@/lib/theme";
-import { colorForSeed, identityFromSeed, type UserIdentity } from "@/lib/identity";
+import type { UserIdentity } from "@/lib/identity";
 import {
   DISPLAY_LANGUAGES,
   defaultCodeFor,
@@ -32,6 +32,7 @@ import {
   readRunState,
   type RunState,
 } from "./runState";
+import { useViewer } from "./useViewer";
 import { recordRoomVisit } from "@/app/rooms/actions";
 import { trackEvent } from "./actions";
 import styles from "./room.module.css";
@@ -51,10 +52,6 @@ function formatDuration(ms: number): string {
 // a Y.Map on the same document used for the code - see runState.ts.
 
 type ConnectionStatus = "connecting" | "connected" | "disconnected";
-
-// Signed-in visitors use their verified email identity. Visitors who choose
-// not to sign in can still pick a local display name and collaborate.
-const NAME_STORAGE_KEY = "pairpad:display-name";
 
 export default function RoomPage() {
   const params = useParams<{ roomId: string }>();
@@ -111,11 +108,6 @@ export default function RoomPage() {
       cancelled = true;
     };
   }, []);
-  const { data: session, status: sessionStatus } = useSession();
-  // Spectator links are Pro: generating one needs an active subscription,
-  // but opening one doesn't - the restriction belongs to the host's link,
-  // not the viewer.
-  const isPro = session?.user?.plan === "pro";
   const searchParams = useSearchParams();
   // For demo recordings (docs/demo-recording/): forces a display name
   // instead of prompting. Safe to read synchronously, unlike localStorage.
@@ -123,51 +115,27 @@ export default function RoomPage() {
   // Spectator link: read-only editor, Run/language controls disabled.
   const isViewOnly = searchParams.get("view") === "1";
 
-  // undefined = haven't checked localStorage yet; null = checked, nothing
-  // stored; string = a name is stored.
-  const [storedName, setStoredName] = useState<string | null | undefined>(undefined);
-  useEffect(() => {
-    if (nameOverride) return;
-    // localStorage doesn't exist during SSR, so this can't run at module scope.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setStoredName(localStorage.getItem(NAME_STORAGE_KEY));
-  }, [nameOverride]);
-
-  const [manualRename, setManualRename] = useState(false);
-  const showNamePrompt = !nameOverride && !session?.user && (storedName === null || manualRename);
-
-  function saveName(rawName: string) {
-    const trimmed = rawName.trim().slice(0, 40);
-    if (!trimmed) return;
-    localStorage.setItem(NAME_STORAGE_KEY, trimmed);
-    setStoredName(trimmed);
-    setManualRename(false);
-  }
-
-  function pickRandomName() {
-    const randomName = identityFromSeed(crypto.randomUUID()).name;
-    localStorage.setItem(NAME_STORAGE_KEY, randomName);
-    setStoredName(randomName);
-    setManualRename(false);
-  }
-
-  const anonymousIdentity: UserIdentity | null = useMemo(() => {
-    if (nameOverride) return { name: nameOverride, color: colorForSeed(nameOverride) };
-    if (storedName) return { name: storedName, color: colorForSeed(storedName) };
-    return null;
-  }, [nameOverride, storedName]);
-  const identity: UserIdentity | null = useMemo(() => {
-    if (session?.user) {
-      const seed = session.user.email ?? session.user.name ?? "pairpad-user";
-      return { name: session.user.name ?? session.user.email ?? "Pair Pad user", color: colorForSeed(seed) };
-    }
-    return anonymousIdentity;
-  }, [session, anonymousIdentity]);
+  // Spectator links are Pro: generating one needs an active subscription,
+  // but opening one doesn't - the restriction belongs to the host's link,
+  // not the viewer.
+  const {
+    viewer,
+    identity,
+    isSignedIn,
+    isPro,
+    showNamePrompt,
+    isRenaming,
+    startRename,
+    cancelRename,
+    saveName,
+    pickRandomName,
+  } = useViewer(nameOverride);
+  const viewerLoading = viewer.kind === "loading";
 
   // Records this room into the signed-in user's "My rooms" history. Keyed
   // on the user id, not the session object, so it doesn't re-fire on every
   // background token refresh.
-  const userId = session?.user?.id;
+  const userId = viewer.kind === "signed-in" ? viewer.user.id : null;
   useEffect(() => {
     if (userId && roomId) recordRoomVisit(roomId).catch(() => {});
   }, [userId, roomId]);
@@ -503,7 +471,7 @@ export default function RoomPage() {
   }
 
   async function handleUpgrade() {
-    if (!session?.user) {
+    if (!isSignedIn) {
       router.push(`/sign-in?callbackUrl=${encodeURIComponent(`/room/${roomId}`)}`);
       return;
     }
@@ -530,10 +498,16 @@ export default function RoomPage() {
   }
 
   // Whoever clicks Run needs Pro for a Pro language, not the room's host.
-  // Not flagged while the session is still loading, so a Pro user doesn't
+  // Not flagged while the viewer is still loading, so a Pro user doesn't
   // see the lock flash on page load.
-  const needsPro = isProLanguage(language) && !isPro && sessionStatus !== "loading";
-  const activeUsers = identity ? [identity, ...Object.values(remoteUsers)] : Object.values(remoteUsers);
+  const needsPro = isProLanguage(language) && !isPro && !viewerLoading;
+  // Self is marked explicitly rather than assumed to be the first chip -
+  // with no identity yet, the first chip is someone else's.
+  const activeUsers: { user: UserIdentity; isSelf: boolean; clientId?: string }[] = [
+    ...(identity ? [{ user: identity, isSelf: true }] : []),
+    ...Object.entries(remoteUsers).map(([clientId, user]) => ({ user, isSelf: false, clientId })),
+  ];
+  const canRenameSelf = viewer.kind === "anonymous" && viewer.canRename;
 
   return (
     <div className={styles.container}>
@@ -544,7 +518,7 @@ export default function RoomPage() {
             <p className={styles.modalSubtitle}>{roomFullReason}</p>
             <div className={styles.modalActions}>
               <button type="button" className={styles.modalPrimaryButton} onClick={handleUpgrade}>
-                {session?.user ? "Upgrade to Pro" : "Sign in with email"}
+                {isSignedIn ? "Upgrade to Pro" : "Sign in with email"}
               </button>
             </div>
           </div>
@@ -561,9 +535,9 @@ export default function RoomPage() {
             }}
           >
             <h2 className={styles.modalTitle}>
-              {manualRename ? "Change your name" : "What should we call you?"}
+              {isRenaming ? "Change your name" : "What should we call you?"}
             </h2>
-            {!manualRename && (
+            {!isRenaming && (
               <p className={styles.modalSubtitle}>
                 Shown to others in this room. Saved on this device so you won&apos;t be asked again.
               </p>
@@ -571,18 +545,18 @@ export default function RoomPage() {
             <input
               name="name"
               className={styles.modalInput}
-              defaultValue={storedName ?? ""}
+              defaultValue={viewer.kind === "anonymous" ? viewer.identity.name : ""}
               autoFocus
               required
               maxLength={40}
               placeholder="e.g. Ada Lovelace"
             />
             <div className={styles.modalActions}>
-              {manualRename ? (
+              {isRenaming ? (
                 <button
                   type="button"
                   className={styles.modalSecondaryButton}
-                  onClick={() => setManualRename(false)}
+                  onClick={cancelRename}
                 >
                   Cancel
                 </button>
@@ -592,7 +566,7 @@ export default function RoomPage() {
                 </button>
               )}
               <button type="submit" className={styles.modalPrimaryButton}>
-                {manualRename ? "Save" : "Continue"}
+                {isRenaming ? "Save" : "Continue"}
               </button>
             </div>
           </form>
@@ -623,7 +597,7 @@ export default function RoomPage() {
               {copiedViewLink ? "Copied!" : "Copy view-only link"}
             </button>
           )}
-          {!isViewOnly && !isPro && sessionStatus !== "loading" && (
+          {!isViewOnly && !isPro && !viewerLoading && (
             <button
               className={styles.copyButton}
               onClick={handleUpgrade}
@@ -644,15 +618,15 @@ export default function RoomPage() {
             }
           />
           <div className={styles.userList}>
-            {activeUsers.map((user, i) => {
-              const isSelf = i === 0 && !session?.user;
+            {activeUsers.map(({ user, isSelf, clientId }) => {
+              const clickToRename = isSelf && canRenameSelf;
               return (
                 <span
-                  key={i}
+                  key={clientId ?? "self"}
                   className={styles.userChip}
-                  style={{ backgroundColor: user.color, cursor: isSelf ? "pointer" : undefined }}
-                  title={isSelf ? `${user.name} (click to change your name)` : user.name}
-                  onClick={isSelf ? () => setManualRename(true) : undefined}
+                  style={{ backgroundColor: user.color, cursor: clickToRename ? "pointer" : undefined }}
+                  title={clickToRename ? `${user.name} (click to change your name)` : user.name}
+                  onClick={clickToRename ? startRename : undefined}
                 >
                   {user.name
                     .split(" ")
@@ -710,25 +684,25 @@ export default function RoomPage() {
             Chat
             {unreadChatCount > 0 && <span className={styles.unreadBadge}>{unreadChatCount}</span>}
           </button>
-          {sessionStatus === "authenticated" && session?.user && (
+          {viewer.kind === "signed-in" && (
             <a className={styles.myRoomsLink} href="/rooms">
               My rooms
             </a>
           )}
-          {sessionStatus === "authenticated" && session?.user ? (
+          {viewer.kind === "signed-in" ? (
             <button
               className={styles.authButton}
               onClick={() => signOut()}
-              title={`Signed in as ${session.user.name ?? session.user.email}. Click to sign out.`}
+              title={`Signed in as ${viewer.user.name ?? viewer.user.email}. Click to sign out.`}
             >
-              {session.user.image && (
+              {viewer.user.image && (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img className={styles.avatar} src={session.user.image} alt="" />
+                <img className={styles.avatar} src={viewer.user.image} alt="" />
               )}
-              {session.user.name ?? "Signed in"}
+              {viewer.user.name ?? "Signed in"}
             </button>
           ) : (
-            sessionStatus !== "loading" && (
+            !viewerLoading && (
               <button
                 className={styles.authButton}
                 onClick={() => router.push(`/sign-in?callbackUrl=${encodeURIComponent(`/room/${roomId}`)}`)}
