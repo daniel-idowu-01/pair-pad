@@ -290,6 +290,15 @@
 .editorWrap {
   flex: 3;
   min-height: 0;
+  position: relative;
+}
+
+/* Covers the mounted-but-not-yet-bound editor, which would otherwise show
+   an empty pane until the shared document arrives. */
+.editorOverlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
 }
 
 .bodyPreview .editorWrap {

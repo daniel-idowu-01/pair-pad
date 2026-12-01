@@ -33,6 +33,7 @@ import {
   type RunState,
 } from "./runState";
 import { useViewer } from "./useViewer";
+import { phaseIndicator, roomPhase, type ProviderStatus } from "./roomPhase";
 import { recordRoomVisit } from "@/app/rooms/actions";
 import { trackEvent } from "./actions";
 import styles from "./room.module.css";
@@ -51,7 +52,6 @@ function formatDuration(ms: number): string {
 // The run state and language are shared across every client in the room via
 // a Y.Map on the same document used for the code - see runState.ts.
 
-type ConnectionStatus = "connecting" | "connected" | "disconnected";
 
 export default function RoomPage() {
   const params = useParams<{ roomId: string }>();
@@ -151,16 +151,29 @@ export default function RoomPage() {
   const [remoteUsers, setRemoteUsers] = useState<Record<number, UserIdentity>>({});
   const [copied, setCopied] = useState(false);
   const [copiedViewLink, setCopiedViewLink] = useState(false);
-  const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>("connecting");
+  // Raw connection signals - only read through `phase` below (roomPhase.ts).
+  const [providerStatus, setProviderStatus] = useState<ProviderStatus>("connecting");
+  const [synced, setSynced] = useState(false);
+  const [bound, setBound] = useState(false);
   // Set when the collab server rejects the join outright (room at capacity)
   // rather than just disconnecting - see server/collab-server.mjs.
-  const [roomFullReason, setRoomFullReason] = useState<string | null>(null);
+  const [rejectedReason, setRejectedReason] = useState<string | null>(null);
+  const phase = roomPhase({
+    editorReady: monacoReady && editorInstance !== null,
+    providerStatus,
+    synced,
+    bound,
+    rejectedReason,
+  });
+  // Shared actions (run, language, reset) only make sense against the live
+  // shared document - not before it's loaded, and not while offline.
+  const canAct = phase.kind === "ready" && !isViewOnly;
+  const indicator = phaseIndicator(phase);
+
   const [run, setRun] = useState<RunState>(IDLE_RUN);
   const [language, setLanguage] = useState<Language>(DEFAULT_LANGUAGE);
-  // Whether the provider has finished its initial sync with the server, and
-  // every awareness client id currently present (including this one's) -
-  // together they decide whether a "running" run's runner is still here.
-  const [synced, setSynced] = useState(false);
+  // Every awareness client id currently present (including this one's) -
+  // decides whether a "running" run's runner is still here.
   const [presentClientIds, setPresentClientIds] = useState<ReadonlySet<number>>(new Set());
   // Set by a timer RUN_STALE_AFTER_MS after this client first sees a run,
   // measured on this client's own clock so clock skew between machines
@@ -179,9 +192,9 @@ export default function RoomPage() {
   const identityRef = useRef<UserIdentity | null>(null);
 
   // A run nobody is going to finish: its runner left, or it's gone
-  // unanswered for too long. Only trusted while this client is connected
-  // and synced - a disconnected client loses every remote awareness state,
-  // which would otherwise make every run look abandoned.
+  // unanswered for too long. Only trusted while the room is ready - a
+  // disconnected client loses every remote awareness state, which would
+  // otherwise make every run look abandoned.
   const runKey = run.status === "running" ? (run.runId ?? "legacy") : null;
   useEffect(() => {
     if (!runKey) return;
@@ -190,8 +203,7 @@ export default function RoomPage() {
   }, [runKey]);
   const runInterrupted =
     run.status === "running" &&
-    synced &&
-    connectionStatus === "connected" &&
+    phase.kind === "ready" &&
     (timedOutRunKey === runKey || isRunAbandoned(run, presentClientIds));
   const running = run.status === "running" && !runInterrupted;
 
@@ -228,10 +240,13 @@ export default function RoomPage() {
     if (!editorInstance || !roomId) return;
 
     let cancelled = false;
-    // Clears a stale message if this effect re-runs for a different roomId.
+    // Starts each connection from a clean slate if this effect re-runs for a
+    // different roomId.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setRoomFullReason(null);
+    setRejectedReason(null);
+    setProviderStatus("connecting");
     setSynced(false);
+    setBound(false);
     const ydoc = new Y.Doc();
     const provider = new WebsocketProvider(WS_URL, roomId, ydoc);
     const ytext = ydoc.getText("monaco");
@@ -246,8 +261,12 @@ export default function RoomPage() {
     if (identityRef.current) {
       provider.awareness.setLocalStateField("user", identityRef.current);
     }
-    provider.on("status", ({ status }: { status: ConnectionStatus }) => setConnectionStatus(status));
-    provider.on("closed", ({ reason }: { code: number; reason: string }) => setRoomFullReason(reason));
+    provider.on("status", ({ status }: { status: ProviderStatus }) => setProviderStatus(status));
+    // Only fires for a terminal close (4400-4499), after which y-websocket
+    // stops retrying.
+    provider.on("closed", ({ reason }: { code: number; reason: string }) =>
+      setRejectedReason(reason || "The collaboration server refused the connection.")
+    );
     // Fires true after each (re)connect's initial sync, false on disconnect.
     provider.on("sync", (isSynced: boolean) => setSynced(isSynced));
 
@@ -295,6 +314,7 @@ export default function RoomPage() {
             yExecution.set("status", "idle");
           });
         }
+        setBound(true);
       }
     });
 
@@ -342,7 +362,7 @@ export default function RoomPage() {
   function handleLanguageChange(next: Language) {
     const ydoc = ydocRef.current;
     const yExecution = yExecutionRef.current;
-    if (!ydoc || !yExecution || isViewOnly) return;
+    if (!ydoc || !yExecution || !canAct) return;
 
     // Only swap in the new default if the editor still holds the previous
     // language's untouched default (or is empty) - never overwrite real
@@ -369,7 +389,7 @@ export default function RoomPage() {
   // untouched" check, just a confirm and a full replace. The escape hatch
   // for the corruption described above.
   function handleResetToDefault() {
-    if (isViewOnly || !editorInstance) return;
+    if (!canAct || !editorInstance) return;
     const confirmed = window.confirm(
       `Reset the shared code to the default ${language} template? This replaces what's in the editor for everyone in the room right now.`
     );
@@ -381,7 +401,7 @@ export default function RoomPage() {
   async function handleRun() {
     const ydoc = ydocRef.current;
     const yExecution = yExecutionRef.current;
-    if (!ydoc || !yExecution || !identity || isViewOnly || running || !isExecutable(language)) return;
+    if (!ydoc || !yExecution || !identity || !canAct || running || !isExecutable(language)) return;
 
     // Handled before touching yExecution: that state is shared, so a free
     // user's rejected run would otherwise show an error to the whole room.
@@ -511,11 +531,11 @@ export default function RoomPage() {
 
   return (
     <div className={styles.container}>
-      {roomFullReason && (
+      {phase.kind === "rejected" && (
         <div className={styles.modalOverlay}>
           <div className={styles.modalCard}>
             <h2 className={styles.modalTitle}>Room is full</h2>
-            <p className={styles.modalSubtitle}>{roomFullReason}</p>
+            <p className={styles.modalSubtitle}>{phase.reason}</p>
             <div className={styles.modalActions}>
               <button type="button" className={styles.modalPrimaryButton} onClick={handleUpgrade}>
                 {isSignedIn ? "Upgrade to Pro" : "Sign in with email"}
@@ -524,7 +544,7 @@ export default function RoomPage() {
           </div>
         </div>
       )}
-      {showNamePrompt && !roomFullReason && (
+      {showNamePrompt && phase.kind !== "rejected" && (
         <div className={styles.modalOverlay}>
           <form
             className={styles.modalCard}
@@ -608,14 +628,8 @@ export default function RoomPage() {
           )}
           <span
             className={styles.connectionDot}
-            data-status={connectionStatus}
-            title={
-              connectionStatus === "connected"
-                ? "Connected"
-                : connectionStatus === "connecting"
-                  ? "Connecting…"
-                  : "Disconnected - reconnecting…"
-            }
+            data-status={indicator.dot}
+            title={indicator.label}
           />
           <div className={styles.userList}>
             {activeUsers.map(({ user, isSelf, clientId }) => {
@@ -641,7 +655,7 @@ export default function RoomPage() {
           <select
             className={styles.select}
             value={language}
-            disabled={isViewOnly}
+            disabled={!canAct}
             onChange={(e) => handleLanguageChange(e.target.value as Language)}
           >
             {DISPLAY_LANGUAGES.map((lang) => (
@@ -653,7 +667,7 @@ export default function RoomPage() {
           <button
             className={styles.resetButton}
             onClick={handleResetToDefault}
-            disabled={isViewOnly}
+            disabled={!canAct}
             title={`Replace the shared code with the default ${language} template`}
           >
             ↺ Reset
@@ -666,10 +680,12 @@ export default function RoomPage() {
             <button
               className={styles.runButton}
               onClick={handleRun}
-              disabled={running || isViewOnly || !isExecutable(language)}
+              disabled={running || !canAct || !isExecutable(language)}
               title={
                 isViewOnly
                   ? "Read-only link - can't run code"
+                  : phase.kind !== "ready"
+                    ? indicator.label
                   : !isExecutable(language)
                     ? `Execution isn't supported for ${language} yet`
                     : needsPro
@@ -726,11 +742,14 @@ export default function RoomPage() {
                 minimap: { enabled: false },
                 fontSize: 14,
                 automaticLayout: true,
-                readOnly: isViewOnly,
+                readOnly: isViewOnly || !bound,
               }}
             />
           ) : (
             <div className={styles.editorLoading}>Loading editor…</div>
+          )}
+          {monacoReady && !bound && phase.kind !== "rejected" && (
+            <div className={`${styles.editorLoading} ${styles.editorOverlay}`}>{indicator.label}</div>
           )}
         </div>
 
