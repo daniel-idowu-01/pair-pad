@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { getRevokedAdminSessionsCollection } from "@/lib/mongo";
 
 /**
  * Admin access: one shared secret (ADMIN_SECRET), not a GitHub account - see
@@ -58,16 +59,47 @@ export function createAdminSessionToken(): string {
   return `${issuedAt}.${sign(issuedAt)}`;
 }
 
-export function isValidAdminSessionToken(token: string | undefined | null): boolean {
-  if (!token) return false;
+// Signature and age only - see isAdminSessionActive for the full check.
+// Returns when the token expires, or null if it isn't valid.
+function verifyAdminSessionToken(token: string | undefined | null): Date | null {
+  if (!token) return null;
   const [issuedAt, signature] = token.split(".");
-  if (!issuedAt || !signature) return false;
+  if (!issuedAt || !signature) return null;
 
   const expected = sign(issuedAt);
   const sigBuf = Buffer.from(signature, "hex");
   const expectedBuf = Buffer.from(expected, "hex");
-  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) return false;
+  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) return null;
 
   const age = Date.now() - Number(issuedAt);
-  return Number.isFinite(age) && age >= 0 && age < SESSION_MAX_AGE_MS;
+  if (!Number.isFinite(age) || age < 0 || age >= SESSION_MAX_AGE_MS) return null;
+  return new Date(Number(issuedAt) + SESSION_MAX_AGE_MS);
+}
+
+function tokenId(token: string): string {
+  return sha256(token).toString("hex");
+}
+
+// The token is genuine, unexpired, and hasn't been logged out. Logging out
+// used to only clear the cookie, so a copy of the token (a leaked cookie, a
+// second browser) stayed valid for its full 24h. Fails closed: if the
+// revocation list can't be read, the session is treated as inactive.
+export async function isAdminSessionActive(token: string | undefined | null): Promise<boolean> {
+  if (!token || !verifyAdminSessionToken(token)) return false;
+  try {
+    const revoked = await getRevokedAdminSessionsCollection();
+    return (await revoked.findOne({ _id: tokenId(token) })) === null;
+  } catch (err) {
+    console.error("Failed to check admin session revocation:", err);
+    return false;
+  }
+}
+
+// Revokes one session token until it would have expired anyway. A no-op for
+// a token that's already invalid.
+export async function revokeAdminSessionToken(token: string | undefined | null): Promise<void> {
+  const expiresAt = verifyAdminSessionToken(token);
+  if (!token || !expiresAt) return;
+  const revoked = await getRevokedAdminSessionsCollection();
+  await revoked.updateOne({ _id: tokenId(token) }, { $set: { expiresAt } }, { upsert: true });
 }

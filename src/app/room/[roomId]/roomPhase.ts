@@ -24,19 +24,25 @@ export type RoomPhase =
   // Was bound, then lost the connection. The editor stays editable: Yjs
   // keeps local edits and merges them in once the connection is back.
   | { kind: "reconnecting" }
-  // The server refused the connection for good (room at capacity) and
-  // y-websocket has stopped retrying.
-  | { kind: "rejected"; reason: string };
+  // The server refused the connection for good and y-websocket has stopped
+  // retrying - see REJECTION_CODES for the codes server/collab-server.mjs
+  // sends.
+  | { kind: "rejected"; code: number; reason: string };
+
+export const REJECTION_CODES = {
+  roomFull: 4403,
+  invalidViewLink: 4401,
+} as const;
 
 export function roomPhase(signals: {
   editorReady: boolean;
   providerStatus: ProviderStatus;
   synced: boolean;
   bound: boolean;
-  rejectedReason: string | null;
+  rejection: { code: number; reason: string } | null;
 }): RoomPhase {
-  const { editorReady, providerStatus, synced, bound, rejectedReason } = signals;
-  if (rejectedReason !== null) return { kind: "rejected", reason: rejectedReason };
+  const { editorReady, providerStatus, synced, bound, rejection } = signals;
+  if (rejection !== null) return { kind: "rejected", ...rejection };
   if (!editorReady) return { kind: "loading-editor" };
   if (providerStatus === "connected") return synced && bound ? { kind: "ready" } : { kind: "syncing" };
   return bound ? { kind: "reconnecting" } : { kind: "connecting" };

@@ -17,7 +17,10 @@ export type ChatMessage = {
 type SidePanelProps = {
   open: boolean;
   onClose: () => void;
-  roomId: string;
+  // null for a spectator (view-only link): they never learn the room id,
+  // and the collab server drops their writes - so chat sending and video
+  // are switched off rather than appearing to work.
+  roomId: string | null;
   identity: UserIdentity | null;
   messages: ChatMessage[];
   onSendMessage: (text: string) => void;
@@ -82,8 +85,11 @@ export default function SidePanel({ open, onClose, roomId, identity, messages, o
   const [joinedVideo, setJoinedVideo] = useState(false);
   const messagesRef = useRef<HTMLDivElement>(null);
 
+  const isSpectator = roomId === null;
+  const canChat = identity !== null && !isSpectator;
+
   // Not gated on activeTab too - switching to Chat must not drop the call.
-  const mesh = useWebRTCMesh({ roomId, identity, active: joinedVideo });
+  const mesh = useWebRTCMesh({ roomId: roomId ?? "", identity, active: joinedVideo && !isSpectator });
 
   useEffect(() => {
     const el = messagesRef.current;
@@ -93,7 +99,7 @@ export default function SidePanel({ open, onClose, roomId, identity, messages, o
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const trimmed = draft.trim();
-    if (!trimmed) return;
+    if (!trimmed || !canChat) return;
     onSendMessage(trimmed);
     setDraft("");
   }
@@ -141,18 +147,22 @@ export default function SidePanel({ open, onClose, roomId, identity, messages, o
             className={styles.chatInput}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
-            placeholder={identity ? "Message" : "Pick a name to chat"}
-            disabled={!identity}
+            placeholder={isSpectator ? "Chat is off on view-only links" : identity ? "Message" : "Pick a name to chat"}
+            disabled={!canChat}
             maxLength={500}
           />
-          <button className={styles.chatSendButton} type="submit" disabled={!identity || !draft.trim()}>
+          <button className={styles.chatSendButton} type="submit" disabled={!canChat || !draft.trim()}>
             Send
           </button>
         </form>
       </div>
 
       <div className={styles.panelBody} hidden={activeTab !== "video"}>
-        {joinedVideo && mesh.phase.kind === "failed" ? (
+        {isSpectator ? (
+          <div className={styles.videoJoinWrap}>
+            <p className={styles.modalSubtitle}>Video calls aren&apos;t available on view-only links.</p>
+          </div>
+        ) : joinedVideo && mesh.phase.kind === "failed" ? (
           <div className={styles.videoJoinWrap}>
             <p className={styles.stderr}>{mesh.phase.message}</p>
             <div className={styles.videoControls}>
@@ -203,7 +213,7 @@ export default function SidePanel({ open, onClose, roomId, identity, messages, o
               className={styles.modalPrimaryButton}
               onClick={() => {
                 setJoinedVideo(true);
-                trackEvent("video_call_joined", roomId).catch(() => {});
+                if (roomId) trackEvent("video_call_joined", roomId).catch(() => {});
               }}
               disabled={!identity}
               title={identity ? undefined : "Pick a name first"}

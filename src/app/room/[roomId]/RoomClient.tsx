@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { signOut } from "next-auth/react";
 import Editor, { OnMount, loader as monacoLoader } from "@monaco-editor/react";
 import * as Y from "yjs";
@@ -34,9 +35,10 @@ import {
   type RunState,
 } from "./runState";
 import { useViewer } from "./useViewer";
-import { phaseIndicator, roomPhase, type ProviderStatus } from "./roomPhase";
+import { useFlash } from "./useFlash";
+import { REJECTION_CODES, phaseIndicator, roomPhase, type ProviderStatus } from "./roomPhase";
 import { recordRoomVisit } from "@/app/rooms/actions";
-import { trackEvent } from "./actions";
+import { createViewLink, trackEvent, trackSpectatorJoined } from "./actions";
 import styles from "./room.module.css";
 
 type Language = DisplayLanguage;
@@ -53,11 +55,31 @@ function formatDuration(ms: number): string {
 // The run state and language are shared across every client in the room via
 // a Y.Map on the same document used for the code - see runState.ts.
 
+/**
+ * How this client got into the room:
+ * - editor: via /room/<roomId>. legacyViewOnly is the old `?view=1` flag -
+ *   cosmetic only (anyone holding that link knows the room id, so can edit
+ *   anyway). Kept so links shared before tokens existed still look the same.
+ * - spectator: via /view/<token>. Read-only is enforced by the collab
+ *   server, and this client never learns the room id - knowing it would let
+ *   them open /room/<id> and edit. So nothing here may depend on it.
+ */
+export type RoomAccess =
+  | { kind: "editor"; roomId: string; legacyViewOnly: boolean }
+  | { kind: "spectator"; viewToken: string };
 
-export default function RoomPage() {
-  const params = useParams<{ roomId: string }>();
+export default function RoomClient({ access }: { access: RoomAccess }) {
   const router = useRouter();
-  const roomId = params.roomId;
+  const pathname = usePathname();
+  const roomId = access.kind === "editor" ? access.roomId : null;
+  const isSpectator = access.kind === "spectator";
+  // What the collab server is asked for - see server/collab-server.mjs.
+  const collabRoomKey = access.kind === "editor" ? access.roomId : `view/${access.viewToken}`;
+  // Analytics for actions only an editor can take - a no-op for spectators,
+  // who have no room id to report (their join is tracked by token below).
+  const track = (type: Parameters<typeof trackEvent>[0], metadata?: Parameters<typeof trackEvent>[2]) => {
+    if (roomId) trackEvent(type, roomId, metadata).catch(() => {});
+  };
   const theme = useSyncExternalStore(subscribeToTheme, getThemeSnapshot, getServerThemeSnapshot);
 
   const [editorInstance, setEditorInstance] = useState<MonacoEditorNS.IStandaloneCodeEditor | null>(
@@ -113,8 +135,8 @@ export default function RoomPage() {
   // For demo recordings (docs/demo-recording/): forces a display name
   // instead of prompting. Safe to read synchronously, unlike localStorage.
   const nameOverride = searchParams.get("name");
-  // Spectator link: read-only editor, Run/language controls disabled.
-  const isViewOnly = searchParams.get("view") === "1";
+  // Read-only editor, Run/language/chat controls disabled.
+  const isViewOnly = isSpectator || (access.kind === "editor" && access.legacyViewOnly);
 
   // Spectator links are Pro: generating one needs an active subscription,
   // but opening one doesn't - the restriction belongs to the host's link,
@@ -145,26 +167,44 @@ export default function RoomPage() {
   // anonymous ones - this is the only signal the admin page has for how
   // many people actually land in a room, not just signed-in "My rooms" use.
   useEffect(() => {
-    if (roomId) trackEvent("room_joined", roomId, { isViewOnly }).catch(() => {});
+    if (access.kind === "spectator") trackSpectatorJoined(access.viewToken).catch(() => {});
+    else trackEvent("room_joined", access.roomId, { isViewOnly }).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roomId]);
+  }, [collabRoomKey]);
+
+  // Fetched ahead of the click rather than on it: clipboard writes need a
+  // recent user gesture, and some browsers (Safari) drop it across an await
+  // on a server round-trip. null until fetched, or when not allowed.
+  const [viewLinkToken, setViewLinkToken] = useState<string | null>(null);
+  useEffect(() => {
+    if (!isPro || !roomId || isViewOnly) return;
+    let cancelled = false;
+    createViewLink(roomId)
+      .then((token) => {
+        if (!cancelled) setViewLinkToken(token);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isPro, roomId, isViewOnly]);
 
   const [remoteUsers, setRemoteUsers] = useState<Record<number, UserIdentity>>({});
-  const [copied, setCopied] = useState(false);
-  const [copiedViewLink, setCopiedViewLink] = useState(false);
+  const [copied, flashCopied] = useFlash(1500);
+  const [copiedViewLink, flashCopiedViewLink] = useFlash(1500);
   // Raw connection signals - only read through `phase` below (roomPhase.ts).
   const [providerStatus, setProviderStatus] = useState<ProviderStatus>("connecting");
   const [synced, setSynced] = useState(false);
   const [bound, setBound] = useState(false);
   // Set when the collab server rejects the join outright (room at capacity)
   // rather than just disconnecting - see server/collab-server.mjs.
-  const [rejectedReason, setRejectedReason] = useState<string | null>(null);
+  const [rejection, setRejection] = useState<{ code: number; reason: string } | null>(null);
   const phase = roomPhase({
     editorReady: monacoReady && editorInstance !== null,
     providerStatus,
     synced,
     bound,
-    rejectedReason,
+    rejection,
   });
   // Shared actions (run, language, reset) only make sense against the live
   // shared document - not before it's loaded, and not while offline.
@@ -247,18 +287,18 @@ export default function RoomPage() {
   }, [identity]);
 
   useEffect(() => {
-    if (!editorInstance || !roomId) return;
+    if (!editorInstance) return;
 
     let cancelled = false;
     // Starts each connection from a clean slate if this effect re-runs for a
     // different roomId.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setRejectedReason(null);
+    setRejection(null);
     setProviderStatus("connecting");
     setSynced(false);
     setBound(false);
     const ydoc = new Y.Doc();
-    const provider = new WebsocketProvider(WS_URL, roomId, ydoc);
+    const provider = new WebsocketProvider(WS_URL, collabRoomKey, ydoc);
     const ytext = ydoc.getText("monaco");
     const yExecution = ydoc.getMap("execution");
     const yChat = ydoc.getArray<ChatMessage>("chat");
@@ -274,8 +314,8 @@ export default function RoomPage() {
     provider.on("status", ({ status }: { status: ProviderStatus }) => setProviderStatus(status));
     // Only fires for a terminal close (4400-4499), after which y-websocket
     // stops retrying.
-    provider.on("closed", ({ reason }: { code: number; reason: string }) =>
-      setRejectedReason(reason || "The collaboration server refused the connection.")
+    provider.on("closed", ({ code, reason }: { code: number; reason: string }) =>
+      setRejection({ code, reason: reason || "The collaboration server refused the connection." })
     );
     // Fires true after each (re)connect's initial sync, false on disconnect.
     provider.on("sync", (isSynced: boolean) => setSynced(isSynced));
@@ -326,7 +366,7 @@ export default function RoomPage() {
       const model = editorInstance.getModel();
       if (model) {
         binding = new MonacoBinding(ytext, model, new Set([editorInstance]), provider.awareness);
-        if (ytext.length === 0) {
+        if (ytext.length === 0 && !isViewOnly) {
           applyingTemplateRef.current = true;
           try {
             ydoc.transact(() => {
@@ -357,7 +397,7 @@ export default function RoomPage() {
       yChatRef.current = null;
       providerRef.current = null;
     };
-  }, [editorInstance, roomId]);
+  }, [editorInstance, collabRoomKey, isViewOnly]);
 
   // Debounced live preview for HTML/CSS/JS: reads from the same Yjs-synced
   // Monaco model everyone's editing, for local and remote edits alike.
@@ -417,7 +457,7 @@ export default function RoomPage() {
     const untouched = isTemplatePristine(yExecution, ydoc.getText("monaco"));
 
     ydoc.transact(() => yExecution.set("language", next));
-    trackEvent("language_changed", roomId, { from: previousLanguage, to: next }).catch(() => {});
+    track("language_changed", { from: previousLanguage, to: next });
 
     if (untouched) applyTemplate(next);
   }
@@ -431,7 +471,7 @@ export default function RoomPage() {
     );
     if (!confirmed) return;
     applyTemplate(language);
-    trackEvent("code_reset", roomId, { language: language }).catch(() => {});
+    track("code_reset", { language: language });
   }
 
   async function handleRun() {
@@ -512,14 +552,13 @@ export default function RoomPage() {
     };
     ydoc.transact(() => yChat.push([message]));
     // Length only, never the text itself - see src/lib/analytics.ts.
-    trackEvent("chat_message_sent", roomId, { messageLength: trimmed.length }).catch(() => {});
+    track("chat_message_sent", { messageLength: trimmed.length });
   }
 
   async function handleCopyLink() {
     try {
       await navigator.clipboard.writeText(window.location.href);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
+      flashCopied();
     } catch {
       // Clipboard API unavailable (e.g. insecure context) - nothing to fall
       // back to that's worth the complexity for a portfolio project.
@@ -528,7 +567,7 @@ export default function RoomPage() {
 
   async function handleUpgrade() {
     if (!isSignedIn) {
-      router.push(`/sign-in?callbackUrl=${encodeURIComponent(`/room/${roomId}`)}`);
+      router.push(`/sign-in?callbackUrl=${encodeURIComponent(pathname)}`);
       return;
     }
     try {
@@ -541,13 +580,11 @@ export default function RoomPage() {
   }
 
   async function handleCopyViewLink() {
+    if (!viewLinkToken) return;
     try {
-      const url = new URL(window.location.href);
-      url.searchParams.set("view", "1");
-      await navigator.clipboard.writeText(url.toString());
-      setCopiedViewLink(true);
-      setTimeout(() => setCopiedViewLink(false), 1500);
-      trackEvent("spectator_link_copied", roomId).catch(() => {});
+      await navigator.clipboard.writeText(`${window.location.origin}/view/${viewLinkToken}`);
+      flashCopiedViewLink();
+      track("spectator_link_copied");
     } catch {
       // Same as handleCopyLink above - no fallback worth the complexity here.
     }
@@ -570,12 +607,20 @@ export default function RoomPage() {
       {phase.kind === "rejected" && (
         <div className={styles.modalOverlay}>
           <div className={styles.modalCard}>
-            <h2 className={styles.modalTitle}>Room is full</h2>
+            <h2 className={styles.modalTitle}>
+              {phase.code === REJECTION_CODES.roomFull ? "Room is full" : "Can't open this room"}
+            </h2>
             <p className={styles.modalSubtitle}>{phase.reason}</p>
             <div className={styles.modalActions}>
-              <button type="button" className={styles.modalPrimaryButton} onClick={handleUpgrade}>
-                {isSignedIn ? "Upgrade to Pro" : "Sign in with email"}
-              </button>
+              {phase.code === REJECTION_CODES.roomFull ? (
+                <button type="button" className={styles.modalPrimaryButton} onClick={handleUpgrade}>
+                  {isSignedIn ? "Upgrade to Pro" : "Sign in with email"}
+                </button>
+              ) : (
+                <Link className={styles.modalPrimaryButton} href="/">
+                  Go to the home page
+                </Link>
+              )}
             </div>
           </div>
         </div>
@@ -646,10 +691,10 @@ export default function RoomPage() {
           <span className={styles.title}>Pair Pad - Code</span>
           {isViewOnly && <span className={styles.viewBadge}>Viewing (read-only)</span>}
           <button className={styles.copyButton} onClick={handleCopyLink}>
-            {copied ? "Copied!" : `Room: ${roomId}`}
+            {copied ? "Copied!" : roomId ? `Room: ${roomId}` : "Copy this view-only link"}
           </button>
           {!isViewOnly && isPro && (
-            <button className={styles.copyButton} onClick={handleCopyViewLink}>
+            <button className={styles.copyButton} onClick={handleCopyViewLink} disabled={!viewLinkToken}>
               {copiedViewLink ? "Copied!" : "Copy view-only link"}
             </button>
           )}
@@ -757,7 +802,7 @@ export default function RoomPage() {
             !viewerLoading && (
               <button
                 className={styles.authButton}
-                onClick={() => router.push(`/sign-in?callbackUrl=${encodeURIComponent(`/room/${roomId}`)}`)}
+                onClick={() => router.push(`/sign-in?callbackUrl=${encodeURIComponent(pathname)}`)}
               >
                 Sign in with email
               </button>

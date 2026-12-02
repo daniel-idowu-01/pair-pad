@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { ADMIN_SESSION_COOKIE, isValidAdminSessionToken } from "@/lib/admin";
+import { ADMIN_SESSION_COOKIE, isAdminSessionActive } from "@/lib/admin";
 import { loadAdminStats, loadRecentEvents } from "@/lib/adminStats";
 import { EVENT_TYPES } from "@/lib/analytics";
 import { adminLogout } from "./login/actions";
@@ -25,7 +25,7 @@ export default async function AdminPage({
   searchParams: Promise<{ type?: string; room?: string }>;
 }) {
   const store = await cookies();
-  if (!isValidAdminSessionToken(store.get(ADMIN_SESSION_COOKIE)?.value)) redirect("/admin/login");
+  if (!(await isAdminSessionActive(store.get(ADMIN_SESSION_COOKIE)?.value))) redirect("/admin/login");
 
   const { type, room } = await searchParams;
 

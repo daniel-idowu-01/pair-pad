@@ -20,7 +20,10 @@
  * handleSignalingConnection.
  */
 
+import crypto from "node:crypto";
+import fs from "node:fs";
 import http from "node:http";
+import { parseEnv } from "node:util";
 import { WebSocketServer } from "ws";
 import * as Y from "yjs";
 import * as syncProtocol from "y-protocols/sync";
@@ -42,6 +45,47 @@ const SAVE_DEBOUNCE_MS = 3_000;
 // instead of hammering the same rejection.
 const FREE_ROOM_CAP = 5;
 const ROOM_FULL_CLOSE_CODE = 4403;
+
+// View-only (spectator) connections arrive on `/view/<token>` instead of
+// `/<roomId>` - see src/lib/viewLink.ts for the token format. Close code
+// is in the 4400-4499 "don't reconnect" range, like ROOM_FULL_CLOSE_CODE.
+const VIEW_PATH_PREFIX = "/view/";
+const INVALID_VIEW_LINK_CLOSE_CODE = 4401;
+
+// AUTH_SECRET, shared with the Next.js app (deploy/setup-server.sh puts it
+// in the one env file both processes load). `npm run dev:ws` loads no env
+// file, and loading all of .env would also pick up the Next.js PORT - so
+// outside production, read just this one key from the app's env files.
+function loadAuthSecret() {
+  if (process.env.AUTH_SECRET) return process.env.AUTH_SECRET;
+  if (process.env.NODE_ENV === "production") return null;
+  for (const file of [".env.local", ".env"]) {
+    try {
+      const value = parseEnv(fs.readFileSync(file, "utf8")).AUTH_SECRET;
+      if (value) return value;
+    } catch {
+      /* file missing or unreadable - try the next */
+    }
+  }
+  return null;
+}
+const AUTH_SECRET = loadAuthSecret();
+
+// Mirrors decryptViewToken() in src/lib/viewLink.ts (this file can't import
+// TypeScript) - change both together. Returns the room name, or null.
+function decryptViewToken(token) {
+  if (!AUTH_SECRET) return null;
+  try {
+    const key = crypto.createHmac("sha256", AUTH_SECRET).update("pair-pad:view-link:enc:v1").digest();
+    const raw = Buffer.from(token, "base64url");
+    if (raw.length < 12 + 1 + 16) return null;
+    const decipher = crypto.createDecipheriv("aes-256-gcm", key, raw.subarray(0, 12));
+    decipher.setAuthTag(raw.subarray(raw.length - 16));
+    return Buffer.concat([decipher.update(raw.subarray(12, raw.length - 16)), decipher.final()]).toString("utf8");
+  } catch {
+    return null;
+  }
+}
 
 // WebRTC signaling relay, kept separate from the Yjs connection below since
 // WebsocketProvider owns that socket's onmessage. Plain JSON, no Yjs/Mongo,
@@ -444,13 +488,19 @@ function handleSignalingConnection(conn, roomId) {
 
 // A malformed binary message throws while decoding - caught here so one
 // bad client gets disconnected instead of crashing the process for everyone.
-function handleDocMessage(room, conn, data) {
+//
+// A read-only (spectator) connection may only ask for the document (sync
+// step 1) and share presence. Its step-2 replies and updates - i.e. any
+// change to the document - are dropped, so a spectator can't edit the
+// code, run state or chat no matter what its client sends.
+function handleDocMessage(room, conn, data, readOnly) {
   try {
     const decoder = decoding.createDecoder(new Uint8Array(data));
     const messageType = decoding.readVarUint(decoder);
 
     switch (messageType) {
       case MESSAGE_SYNC: {
+        if (readOnly && decoding.peekVarUint(decoder) !== syncProtocol.messageYjsSyncStep1) return;
         const encoder = encoding.createEncoder();
         encoding.writeVarUint(encoder, MESSAGE_SYNC);
         syncProtocol.readSyncMessage(decoder, encoder, room.doc, conn);
@@ -468,7 +518,7 @@ function handleDocMessage(room, conn, data) {
   }
 }
 
-async function handleDocConnection(conn, roomName) {
+async function handleDocConnection(conn, roomName, { readOnly }) {
   // Both listeners go on before the first await: ws doesn't buffer events
   // for listeners attached later, and a client sends its first sync message
   // the moment the socket opens - previously that message could be lost
@@ -531,8 +581,8 @@ async function handleDocConnection(conn, roomName) {
     send(conn, encoding.toUint8Array(encoder));
   }
 
-  onMessage = (data) => handleDocMessage(room, conn, data);
-  for (const data of queued.splice(0)) handleDocMessage(room, conn, data);
+  onMessage = (data) => handleDocMessage(room, conn, data, readOnly);
+  for (const data of queued.splice(0)) handleDocMessage(room, conn, data, readOnly);
 
   const stopHeartbeat = startHeartbeat(conn);
   onClose = () => {
@@ -559,7 +609,22 @@ wss.on("connection", (conn, req) => {
     return;
   }
   conn.binaryType = "arraybuffer";
-  handleDocConnection(conn, roomNameFromUrl(req.url)).catch((err) => {
+
+  const pathname = (req.url ?? "/").split("?")[0];
+  let roomName;
+  let readOnly = false;
+  if (pathname.startsWith(VIEW_PATH_PREFIX)) {
+    roomName = decryptViewToken(pathname.slice(VIEW_PATH_PREFIX.length));
+    if (!roomName) {
+      conn.close(INVALID_VIEW_LINK_CLOSE_CODE, "This view-only link isn't valid. Ask for a new one.");
+      return;
+    }
+    readOnly = true;
+  } else {
+    roomName = roomNameFromUrl(req.url);
+  }
+
+  handleDocConnection(conn, roomName, { readOnly }).catch((err) => {
     console.error("Failed to set up connection:", err);
     conn.close(1011, "Internal error");
   });
@@ -572,4 +637,7 @@ server.listen(PORT, () => {
       ? "Persistence: MongoDB - rooms are saved and survive restarts."
       : "Persistence: none (in-memory only) - a room resets when its last client leaves, and the free-tier cap is not enforced."
   );
+  if (!AUTH_SECRET) {
+    console.warn("AUTH_SECRET is not set - view-only links will be refused.");
+  }
 });

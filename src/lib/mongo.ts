@@ -78,6 +78,37 @@ export async function getEmailOtpsCollection(): Promise<Collection<EmailOtpDoc>>
   return collection;
 }
 
+// Failed sign-in code entries per email, across every code issued to it -
+// unlike EmailOtpDoc.attempts, requesting a new code doesn't reset this.
+// One fixed window per email, removed by the TTL index when it ends.
+export type EmailOtpFailureDoc = {
+  _id: string; // normalized email
+  failures: number;
+  expiresAt: Date; // end of the window that started at the first failure
+};
+
+export async function getEmailOtpFailuresCollection(): Promise<Collection<EmailOtpFailureDoc>> {
+  const client = await getClientPromise();
+  const collection = client.db().collection<EmailOtpFailureDoc>("email_otp_failures");
+  await collection.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+  return collection;
+}
+
+// Admin session tokens revoked by logging out, keyed by a hash of the
+// token (never the token itself). Each row expires when its token would
+// have anyway - after that the token is rejected on age alone.
+export type RevokedAdminSessionDoc = {
+  _id: string; // sha256 of the token, hex
+  expiresAt: Date;
+};
+
+export async function getRevokedAdminSessionsCollection(): Promise<Collection<RevokedAdminSessionDoc>> {
+  const client = await getClientPromise();
+  const collection = client.db().collection<RevokedAdminSessionDoc>("admin_revoked_sessions");
+  await collection.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+  return collection;
+}
+
 // Usage-analytics events for the /admin page - see src/lib/analytics.ts.
 // Deliberately metadata only: no message text, no submitted source code, no
 // execution output. Just that an action happened, by whom (if known), in

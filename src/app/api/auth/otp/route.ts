@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createEmailOtp, normalizeEmail, sendEmailOtp } from "@/lib/emailOtp";
+import { createEmailOtp, isEmailOtpLocked, normalizeEmail, sendEmailOtp } from "@/lib/emailOtp";
 import { checkRateLimit } from "@/lib/rateLimit";
 
 export const runtime = "nodejs";
@@ -28,6 +28,14 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    // A new code couldn't be used anyway until the lockout ends - say so
+    // instead of sending one that will be rejected.
+    if (await isEmailOtpLocked(email)) {
+      return NextResponse.json(
+        { error: "Too many incorrect codes for this email. Try again in an hour." },
+        { status: 429 }
+      );
+    }
     const code = await createEmailOtp(email);
     await sendEmailOtp(email, code);
     return NextResponse.json({ ok: true });

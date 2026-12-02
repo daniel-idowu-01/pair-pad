@@ -7,6 +7,7 @@ import {
   ADMIN_SESSION_COOKIE_OPTIONS,
   ADMIN_SESSION_MAX_AGE_SECONDS,
   createAdminSessionToken,
+  revokeAdminSessionToken,
   verifyAdminSecret,
 } from "@/lib/admin";
 import { logEvent } from "@/lib/analytics";
@@ -51,6 +52,13 @@ export async function adminLogin(formData: FormData) {
 
 export async function adminLogout() {
   const store = await cookies();
+  // Revoked server-side first, so the token stops working everywhere - not
+  // just in this browser. A failure here still clears the cookie below.
+  try {
+    await revokeAdminSessionToken(store.get(ADMIN_SESSION_COOKIE)?.value);
+  } catch (err) {
+    console.error("Failed to revoke admin session on logout:", err);
+  }
   // Same options as the set above, maxAge 0 instead of `.delete()`'s
   // shorthand - verified `.delete()` can silently no-op if its attributes
   // don't exactly match the cookie it's meant to clear.
