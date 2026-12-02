@@ -28,6 +28,7 @@ import {
   RUN_REQUEST_TIMEOUT_MS,
   RUN_STALE_AFTER_MS,
   isRunAbandoned,
+  isTemplatePristine,
   readLanguage,
   readRunState,
   type RunState,
@@ -183,13 +184,18 @@ export default function RoomPage() {
   const [htmlPreviewSrc, setHtmlPreviewSrc] = useState("");
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [panelOpen, setPanelOpen] = useState(false);
-  const [lastSeenChatCount, setLastSeenChatCount] = useState(0);
+  // Ids, not a count: a message is unread until this client has seen that
+  // specific message, however concurrent sends end up ordered in the array.
+  const [seenChatIds, setSeenChatIds] = useState<ReadonlySet<string>>(new Set());
 
   const ydocRef = useRef<Y.Doc | null>(null);
   const yExecutionRef = useRef<Y.Map<unknown> | null>(null);
   const yChatRef = useRef<Y.Array<ChatMessage> | null>(null);
   const providerRef = useRef<WebsocketProvider | null>(null);
   const identityRef = useRef<UserIdentity | null>(null);
+  // True only while this client is writing a language template into the
+  // editor, so the edit observer doesn't count that as someone's edit.
+  const applyingTemplateRef = useRef(false);
 
   // A run nobody is going to finish: its runner left, or it's gone
   // unanswered for too long. Only trusted while the room is ready - a
@@ -207,18 +213,22 @@ export default function RoomPage() {
     (timedOutRunKey === runKey || isRunAbandoned(run, presentClientIds));
   const running = run.status === "running" && !runInterrupted;
 
-  const unreadChatCount = panelOpen ? 0 : Math.max(0, chatMessages.length - lastSeenChatCount);
+  const unreadChatCount = panelOpen ? 0 : chatMessages.filter((m) => !seenChatIds.has(m.id)).length;
 
   // Marks every message visible right now as "seen" - called on both open
   // and close, since either transition means the user just looked at (or
   // stopped looking at) the current message list.
+  function markChatSeen() {
+    setSeenChatIds(new Set(chatMessages.map((m) => m.id)));
+  }
+
   function toggleChatPanel() {
-    setLastSeenChatCount(chatMessages.length);
+    markChatSeen();
     setPanelOpen((o) => !o);
   }
 
   function closeChatPanel() {
-    setLastSeenChatCount(chatMessages.length);
+    markChatSeen();
     setPanelOpen(false);
   }
 
@@ -295,6 +305,15 @@ export default function RoomPage() {
     yChat.observe(updateChatMessages);
     updateChatMessages();
 
+    // The first real edit from this client clears the room's "pristine"
+    // flag for everyone. Remote edits are skipped (their author's client
+    // clears it), and so is this client applying a template itself.
+    const markEdited = (event: Y.YTextEvent) => {
+      if (!event.transaction.local || applyingTemplateRef.current) return;
+      if (yExecution.get("pristine") !== false) yExecution.set("pristine", false);
+    };
+    ytext.observe(markEdited);
+
     // Bind only once y-monaco has loaded AND the initial sync has completed,
     // then seed in the same tick - doing these separately left a window
     // where a fast typist could interleave keystrokes with the seed insert,
@@ -308,11 +327,17 @@ export default function RoomPage() {
       if (model) {
         binding = new MonacoBinding(ytext, model, new Set([editorInstance]), provider.awareness);
         if (ytext.length === 0) {
-          ydoc.transact(() => {
-            ytext.insert(0, defaultCodeFor(DEFAULT_LANGUAGE));
-            yExecution.set("language", DEFAULT_LANGUAGE);
-            yExecution.set("status", "idle");
-          });
+          applyingTemplateRef.current = true;
+          try {
+            ydoc.transact(() => {
+              ytext.insert(0, defaultCodeFor(DEFAULT_LANGUAGE));
+              yExecution.set("language", DEFAULT_LANGUAGE);
+              yExecution.set("status", "idle");
+              yExecution.set("pristine", true);
+            });
+          } finally {
+            applyingTemplateRef.current = false;
+          }
         }
         setBound(true);
       }
@@ -323,6 +348,7 @@ export default function RoomPage() {
       provider.awareness.off("change", updateRemoteUsers);
       yExecution.unobserve(updateExecutionState);
       yChat.unobserve(updateChatMessages);
+      ytext.unobserve(markEdited);
       binding?.destroy();
       provider.destroy();
       ydoc.destroy();
@@ -352,49 +378,59 @@ export default function RoomPage() {
     };
   }, [editorInstance, language]);
 
+  // Replaces the shared code with a language's template and marks the room
+  // pristine. Via Monaco's model API, not ytext.delete()+insert() directly -
+  // the latter hit a y-monaco edge case that left stale trailing lines in
+  // the visible editor when replacing a longer snippet with a shorter one.
+  // setValue reaches ytext synchronously through the binding, so the
+  // applyingTemplateRef window covers the resulting ytext change.
+  function applyTemplate(next: Language) {
+    const ydoc = ydocRef.current;
+    const yExecution = yExecutionRef.current;
+    const model = editorInstance?.getModel();
+    if (!ydoc || !yExecution || !model) return;
+    applyingTemplateRef.current = true;
+    try {
+      model.setValue(defaultCodeFor(next));
+      ydoc.transact(() => yExecution.set("pristine", true));
+    } finally {
+      applyingTemplateRef.current = false;
+    }
+  }
+
   // KNOWN LIMITATION: if two people change the language at nearly the same
   // moment, each locally swaps in their own new default, and Yjs's CRDT -
   // correctly, per how concurrent inserts merge - can keep both instead of
   // one clobbering the other, concatenating the two templates (verified
-  // with two real clients). Once that happens isUntouched below can never
-  // match again, so the dropdown looks stuck - handleResetToDefault is the
-  // unconditional way out.
+  // with two real clients). Since neither of those was a real edit, the
+  // room stays pristine, so the next language change (or Reset) replaces
+  // the merged text cleanly - previously a text comparison could never
+  // match it again and the dropdown looked stuck.
   function handleLanguageChange(next: Language) {
     const ydoc = ydocRef.current;
     const yExecution = yExecutionRef.current;
     if (!ydoc || !yExecution || !canAct) return;
 
-    // Only swap in the new default if the editor still holds the previous
-    // language's untouched default (or is empty) - never overwrite real
-    // code. Normalize line endings first: Monaco can feed \r\n back into
-    // ytext, which would make an untouched default fail to match itself.
-    const normalize = (s: string) => s.replace(/\r\n/g, "\n");
-    const ytext = ydoc.getText("monaco");
+    // Only swap in the new template if nobody has edited the current one -
+    // never overwrite real code.
     const previousLanguage = readLanguage(yExecution);
-    const currentText = normalize(ytext.toString());
-    const isUntouched = currentText.length === 0 || currentText === normalize(defaultCodeFor(previousLanguage));
+    const untouched = isTemplatePristine(yExecution, ydoc.getText("monaco"));
 
     ydoc.transact(() => yExecution.set("language", next));
     trackEvent("language_changed", roomId, { from: previousLanguage, to: next }).catch(() => {});
 
-    if (isUntouched) {
-      // Via Monaco's model API, not ytext.delete()+insert() directly - the
-      // latter hit a y-monaco edge case that left stale trailing lines in
-      // the visible editor when replacing a longer snippet with a shorter one.
-      editorInstance?.getModel()?.setValue(defaultCodeFor(next));
-    }
+    if (untouched) applyTemplate(next);
   }
 
-  // Unconditional, unlike the auto-swap above - no "does this look
-  // untouched" check, just a confirm and a full replace. The escape hatch
-  // for the corruption described above.
+  // Unconditional, unlike the auto-swap above - no "is it untouched" check,
+  // just a confirm and a full replace.
   function handleResetToDefault() {
     if (!canAct || !editorInstance) return;
     const confirmed = window.confirm(
       `Reset the shared code to the default ${language} template? This replaces what's in the editor for everyone in the room right now.`
     );
     if (!confirmed) return;
-    editorInstance.getModel()?.setValue(defaultCodeFor(language));
+    applyTemplate(language);
     trackEvent("code_reset", roomId, { language: language }).catch(() => {});
   }
 

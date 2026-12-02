@@ -1,5 +1,5 @@
 import type * as Y from "yjs";
-import { normalizeLanguage, type DisplayLanguage } from "@/lib/languages";
+import { defaultCodeFor, normalizeLanguage, type DisplayLanguage } from "@/lib/languages";
 
 /**
  * The room's shared "Run" state, stored on the Y.Map("execution") every
@@ -85,6 +85,22 @@ export function readRunState(map: Y.Map<unknown>): RunState {
 export function readLanguage(map: Y.Map<unknown>): DisplayLanguage {
   // A room saved before a language was removed can still hold its old id.
   return normalizeLanguage(map.get("language")) ?? DEFAULT_LANGUAGE;
+}
+
+// Whether the shared code is still an untouched language template - set
+// true whenever a template is applied (room seed, language switch, reset)
+// and false by the first real edit from any client. Stored on the same map
+// for the same compatibility reason as the language.
+export function isTemplatePristine(map: Y.Map<unknown>, text: Y.Text): boolean {
+  const pristine = map.get("pristine");
+  if (typeof pristine === "boolean") return pristine;
+  // Rooms saved before the flag existed: fall back to comparing the text
+  // with the current language's template. Normalize line endings first -
+  // Monaco can feed \r\n back into ytext, which would make an untouched
+  // template fail to match itself.
+  const normalize = (s: string) => s.replace(/\r\n/g, "\n");
+  const current = normalize(text.toString());
+  return current.length === 0 || current === normalize(defaultCodeFor(readLanguage(map)));
 }
 
 // The runner's Yjs client is gone from awareness (it disconnected, closed
