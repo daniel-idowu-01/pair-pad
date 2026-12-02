@@ -587,7 +587,9 @@ export default function RoomClient({ access }: { access: RoomAccess }) {
       )}
       <header className={styles.header}>
         <div className={styles.headerLeft}>
-          <span className={styles.title}>Pair Pad - Code</span>
+          <span className={`${styles.title} cursor-pointer`}>
+            <Link href="/">Pair Pad - Code</Link>
+          </span>
           {isViewOnly && <span className={styles.viewBadge}>Viewing (read-only)</span>}
           <button className={styles.copyButton} onClick={handleCopyLink}>
             {copied ? "Copied!" : roomId ? `Room: ${roomId}` : "Copy this view-only link"}
