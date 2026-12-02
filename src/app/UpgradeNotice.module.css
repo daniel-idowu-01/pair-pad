@@ -1,5 +1,3 @@
-/* Translucent tints over whatever the page background is, with inherited
-   text color - reads correctly in both the light and dark themes. */
 .notice {
   display: flex;
   align-items: flex-start;

@@ -32,10 +32,6 @@ async function countDistinct(field: "roomId" | "userId"): Promise<number> {
   return (rows[0]?.total as number) ?? 0;
 }
 
-// One UTC day's count for a single event type - called twice (room_joined,
-// code_run) and merged by date, rather than one combined $facet pipeline.
-// This dataset is small enough that the extra round trip doesn't matter,
-// and two simple pipelines are easier to read than one nested one.
 async function dailyCounts(type: EventType, since: Date): Promise<Map<string, number>> {
   const events = await getEventsCollection();
   const rows = await events

@@ -3,21 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { UserIdentity } from "@/lib/identity";
 
-/**
- * Peer-to-peer video/audio - every participant connects directly to every
- * other (a mesh, no media server), signaled over a second WebSocket to
- * server/collab-server.mjs's /webrtc/<roomId> path. Fine for pair-pad's
- * room sizes; wouldn't scale to dozens of people.
- *
- * STUN-only, no TURN (see README's Video calling section) - peers behind
- * symmetric NAT or a strict firewall may fail to connect to each other.
- */
-
 const ICE_SERVERS: RTCIceServer[] = [{ urls: "stun:stun.l.google.com:19302" }];
 const WS_URL = process.env.NEXT_PUBLIC_WS_URL ?? "ws://localhost:1234";
 
-// Signaling reconnects back off 1s, 2s, 4s, 8s, then 10s - about 35s in
-// total before the call is marked failed.
 const MAX_RECONNECT_ATTEMPTS = 6;
 function reconnectDelayMs(attempt: number): number {
   return Math.min(1000 * 2 ** (attempt - 1), 10_000);
@@ -31,24 +19,13 @@ type ServerMessage =
   | { type: "peer-left"; peerId: string }
   | { type: "signal"; from: string; data: SignalPayload };
 
-/**
- * The call as one state:
- *
- *   idle -> acquiring-media -> signaling -> in-call <-> signaling (reconnecting)
- *                    \               \
- *                     failed (media)  failed (signaling, after retries)
- */
 export type CallPhase =
   | { kind: "idle" }
   | { kind: "acquiring-media" }
-  // Connecting to the signaling server - for the first time, or again after
-  // losing it mid-call (reconnecting: true).
   | { kind: "signaling"; reconnecting: boolean }
   | { kind: "in-call" }
   | { kind: "failed"; reason: "media" | "signaling"; message: string };
 
-// "reconnecting" is ICE's transient "disconnected", which often recovers on
-// its own; a peer whose connection fails outright is removed instead.
 export type PeerStatus = "connecting" | "connected" | "reconnecting";
 
 export type PeerState = {
@@ -94,11 +71,9 @@ export function useWebRTCMesh({
   const [peers, setPeers] = useState<Map<string, PeerState>>(new Map());
   const [micEnabled, setMicEnabled] = useState(true);
   const [camEnabled, setCamEnabled] = useState(true);
-  // Bumped by retry() to restart the whole call from scratch.
   const [attemptKey, setAttemptKey] = useState(0);
 
-  // Read at each (re)join rather than an effect dependency - a name change
-  // shouldn't tear down a call in progress.
+  // A ref, not a dependency, so a name change doesn't tear down the call.
   const identityRef = useRef(identity);
   useEffect(() => {
     identityRef.current = identity;
@@ -152,7 +127,6 @@ export function useWebRTCMesh({
     }
 
     function createPeer(peerId: string, peerIdentity: UserIdentity | null, polite: boolean) {
-      // A peer we already have (e.g. a duplicate peer-joined) - keep it.
       if (meshPeers.has(peerId)) return;
       const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
       const mesh: MeshPeer = { pc, polite, makingOffer: false, ignoreOffer: false };
@@ -227,9 +201,7 @@ export function useWebRTCMesh({
 
     function connectSignaling() {
       if (cancelled) return;
-      // A fresh id per connection, never reused: the server removes a peer
-      // by id when its socket closes, so rejoining under the old id could
-      // have the old socket's late close evict the new entry.
+      // Never reuse an id: the old socket's late close would evict the new entry on the server.
       const peerId = crypto.randomUUID();
       myPeerId = peerId;
       const ws = new WebSocket(`${WS_URL}/webrtc/${roomId}`);
@@ -251,14 +223,12 @@ export function useWebRTCMesh({
 
         switch (msg.type) {
           case "peers":
-            // Joined (or rejoined) - offer to everyone already here.
             hasJoined = true;
             failedAttempts = 0;
             setPhase({ kind: "in-call" });
             for (const peer of msg.peers) createPeer(peer.peerId, peer.identity, peerId < peer.peerId);
             break;
           case "peer-joined":
-            // They'll offer to us; just get a connection ready.
             createPeer(msg.peerId, msg.identity, peerId < msg.peerId);
             break;
           case "peer-left":
@@ -270,15 +240,11 @@ export function useWebRTCMesh({
         }
       };
 
-      // onclose also follows a failed connection attempt (after onerror), so
-      // it's the single place both "lost it" and "couldn't reach it" land.
+      // Fires for both a dropped connection and a failed attempt.
       ws.onclose = () => {
         if (cancelled || socket !== ws) return;
         socket = null;
         myPeerId = null;
-        // The server has dropped us from the roster and told everyone else
-        // we left, so these connections are dead either way - rejoining
-        // rebuilds them from the fresh roster.
         closeAllPeers();
         failedAttempts += 1;
         if (failedAttempts > MAX_RECONNECT_ATTEMPTS) {
@@ -323,7 +289,6 @@ export function useWebRTCMesh({
       stream?.getTracks().forEach((t) => t.stop());
       setLocalStream(null);
       setPeers(new Map());
-      // A rejoin gets fresh tracks, which start enabled - reset to match.
       setMicEnabled(true);
       setCamEnabled(true);
       setPhase(IDLE);

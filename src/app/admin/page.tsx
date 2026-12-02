@@ -10,9 +10,6 @@ function formatDuration(ms: number): string {
   return ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`;
 }
 
-// Keeps the recent-events table scannable - full objects get unreadable
-// fast, and there's nothing sensitive in metadata to worry about truncating
-// (see src/lib/analytics.ts: no message text, no source code, ever).
 function formatMetadata(metadata: Record<string, unknown>): string {
   const entries = Object.entries(metadata);
   if (entries.length === 0) return "-";

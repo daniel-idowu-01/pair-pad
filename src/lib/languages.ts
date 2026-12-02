@@ -1,26 +1,13 @@
-/**
- * Split out from sandbox.ts because that module imports Node built-ins at
- * module scope - fine server-side, but importing it from a client
- * component crashes Turbopack. This file has no such imports.
- */
-// Swift and Kotlin are deliberately left out for now - both have working
-// implementations commented-out in sandbox.ts (Swift: image is ~2.6GB, more
-// VPS disk than is free; Kotlin: kotlinc has a ~20-30s cold-start cost per
-// run). Reactivate by adding the id back here and uncommenting sandbox.ts.
+// Kept separate from sandbox.ts, whose Node imports crash client components.
 export const SUPPORTED_LANGUAGES = ["javascript", "python", "typescript", "java", "csharp", "cpp", "c", "go", "rust", "ruby", "php"] as const;
 export type SupportedLanguage = (typeof SUPPORTED_LANGUAGES)[number];
 
-// Executable languages that need an active Pro plan to run. Enforced
-// server-side in src/app/api/execute/route.ts; the room UI only mirrors it.
 export const PRO_LANGUAGES: readonly SupportedLanguage[] = ["typescript", "java", "csharp", "cpp", "c", "go", "rust", "ruby", "php"];
 
 export function isProLanguage(language: string): boolean {
   return (PRO_LANGUAGES as readonly string[]).includes(language);
 }
 
-// Broader than SUPPORTED_LANGUAGES on purpose - drives syntax highlighting
-// only. Execution stays restricted to SUPPORTED_LANGUAGES, enforced
-// server-side (src/app/api/execute/route.ts).
 export const DISPLAY_LANGUAGES = [
   { id: "javascript", label: "JavaScript" },
   { id: "typescript", label: "TypeScript" },
@@ -43,8 +30,6 @@ const LEGACY_LANGUAGES: Record<string, DisplayLanguage> = {
   css: "html", // merged into "HTML/CSS"
 };
 
-// Reads a language id from untrusted/persisted state. Returns null when it
-// isn't (or no longer is) a known language, so the caller picks the fallback.
 export function normalizeLanguage(value: unknown): DisplayLanguage | null {
   if (typeof value !== "string") return null;
   if (DISPLAY_LANGUAGES.some((lang) => lang.id === value)) return value as DisplayLanguage;
@@ -55,15 +40,12 @@ export function isExecutable(language: string): language is SupportedLanguage {
   return (SUPPORTED_LANGUAGES as readonly string[]).includes(language);
 }
 
-
 export const LIVE_PREVIEW_LANGUAGES: readonly DisplayLanguage[] = ["html"];
 
 export function isLivePreviewLanguage(language: string): boolean {
   return (LIVE_PREVIEW_LANGUAGES as readonly string[]).includes(language);
 }
 
-// Seeded into a new room, and swapped in on language change only if the
-// editor still holds the previous default (see handleLanguageChange).
 const DEFAULT_CODE: Record<DisplayLanguage, string> = {
   javascript: `console.log("Hello from JavaScript!");`,
   typescript: `const message: string = "Hello from TypeScript!";\nconsole.log(message);`,

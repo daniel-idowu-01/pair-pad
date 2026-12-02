@@ -16,8 +16,6 @@ import Reveal from "./Reveal";
 import UpgradeNotice from "./UpgradeNotice";
 import styles from "./landing.module.css";
 
-// This page's own font pair, distinct from the Geist Sans/Mono the rest of
-// the app uses - scoped to this route only, /room and /rooms are unaffected.
 const displaySans = Space_Grotesk({
   subsets: ["latin"],
   variable: "--font-landing-sans",

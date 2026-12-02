@@ -46,24 +46,11 @@ type Language = DisplayLanguage;
 const WS_URL = process.env.NEXT_PUBLIC_WS_URL ?? "ws://localhost:1234";
 const DEFAULT_LANGUAGE: Language = "javascript";
 
-// "820ms" below 1s (where the extra precision is the useful part), "4.3s"
-// above it (where nobody needs millisecond precision).
 function formatDuration(ms: number): string {
   return ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`;
 }
 
-// The run state and language are shared across every client in the room via
-// a Y.Map on the same document used for the code - see runState.ts.
-
-/**
- * How this client got into the room:
- * - editor: via /room/<roomId>. legacyViewOnly is the old `?view=1` flag -
- *   cosmetic only (anyone holding that link knows the room id, so can edit
- *   anyway). Kept so links shared before tokens existed still look the same.
- * - spectator: via /view/<token>. Read-only is enforced by the collab
- *   server, and this client never learns the room id - knowing it would let
- *   them open /room/<id> and edit. So nothing here may depend on it.
- */
+// Spectators never learn the room id - knowing it would let them open /room/<id> and edit.
 export type RoomAccess =
   | { kind: "editor"; roomId: string; legacyViewOnly: boolean }
   | { kind: "spectator"; viewToken: string };
@@ -73,10 +60,7 @@ export default function RoomClient({ access }: { access: RoomAccess }) {
   const pathname = usePathname();
   const roomId = access.kind === "editor" ? access.roomId : null;
   const isSpectator = access.kind === "spectator";
-  // What the collab server is asked for - see server/collab-server.mjs.
   const collabRoomKey = access.kind === "editor" ? access.roomId : `view/${access.viewToken}`;
-  // Analytics for actions only an editor can take - a no-op for spectators,
-  // who have no room id to report (their join is tracked by token below).
   const track = (type: Parameters<typeof trackEvent>[0], metadata?: Parameters<typeof trackEvent>[2]) => {
     if (roomId) trackEvent(type, roomId, metadata).catch(() => {});
   };
@@ -85,15 +69,10 @@ export default function RoomClient({ access }: { access: RoomAccess }) {
   const [editorInstance, setEditorInstance] = useState<MonacoEditorNS.IStandaloneCodeEditor | null>(
     null
   );
-  // Points @monaco-editor/react at the local monaco-editor install instead
-  // of its CDN default, so it can't drift out of version-sync with the
-  // instance y-monaco's MonacoBinding uses.
   const [monacoReady, setMonacoReady] = useState(false);
   useEffect(() => {
     let cancelled = false;
-    // Local-instance mode needs its workers configured explicitly (the CDN
-    // loader does this for you). One literal new URL(...) per language -
-    // Turbopack's worker-bundling only recognizes static string literals.
+    // Turbopack only bundles workers from literal new URL(...) calls, hence one per language.
     (window as unknown as { MonacoEnvironment: { getWorker: (workerId: string, label: string) => Worker } }).MonacoEnvironment = {
       getWorker: (_workerId, label) => {
         switch (label) {
@@ -132,15 +111,9 @@ export default function RoomClient({ access }: { access: RoomAccess }) {
     };
   }, []);
   const searchParams = useSearchParams();
-  // For demo recordings (docs/demo-recording/): forces a display name
-  // instead of prompting. Safe to read synchronously, unlike localStorage.
   const nameOverride = searchParams.get("name");
-  // Read-only editor, Run/language/chat controls disabled.
   const isViewOnly = isSpectator || (access.kind === "editor" && access.legacyViewOnly);
 
-  // Spectator links are Pro: generating one needs an active subscription,
-  // but opening one doesn't - the restriction belongs to the host's link,
-  // not the viewer.
   const {
     viewer,
     identity,
@@ -155,26 +128,18 @@ export default function RoomClient({ access }: { access: RoomAccess }) {
   } = useViewer(nameOverride);
   const viewerLoading = viewer.kind === "loading";
 
-  // Records this room into the signed-in user's "My rooms" history. Keyed
-  // on the user id, not the session object, so it doesn't re-fire on every
-  // background token refresh.
   const userId = viewer.kind === "signed-in" ? viewer.user.id : null;
   useEffect(() => {
     if (userId && roomId) recordRoomVisit(roomId).catch(() => {});
   }, [userId, roomId]);
 
-  // Unlike recordRoomVisit above, fires for every visitor including
-  // anonymous ones - this is the only signal the admin page has for how
-  // many people actually land in a room, not just signed-in "My rooms" use.
   useEffect(() => {
     if (access.kind === "spectator") trackSpectatorJoined(access.viewToken).catch(() => {});
     else trackEvent("room_joined", access.roomId, { isViewOnly }).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [collabRoomKey]);
 
-  // Fetched ahead of the click rather than on it: clipboard writes need a
-  // recent user gesture, and some browsers (Safari) drop it across an await
-  // on a server round-trip. null until fetched, or when not allowed.
+  // Fetched before the click: Safari drops clipboard permission across a server round-trip.
   const [viewLinkToken, setViewLinkToken] = useState<string | null>(null);
   useEffect(() => {
     if (!isPro || !roomId || isViewOnly) return;
@@ -192,12 +157,9 @@ export default function RoomClient({ access }: { access: RoomAccess }) {
   const [remoteUsers, setRemoteUsers] = useState<Record<number, UserIdentity>>({});
   const [copied, flashCopied] = useFlash(1500);
   const [copiedViewLink, flashCopiedViewLink] = useFlash(1500);
-  // Raw connection signals - only read through `phase` below (roomPhase.ts).
   const [providerStatus, setProviderStatus] = useState<ProviderStatus>("connecting");
   const [synced, setSynced] = useState(false);
   const [bound, setBound] = useState(false);
-  // Set when the collab server rejects the join outright (room at capacity)
-  // rather than just disconnecting - see server/collab-server.mjs.
   const [rejection, setRejection] = useState<{ code: number; reason: string } | null>(null);
   const phase = roomPhase({
     editorReady: monacoReady && editorInstance !== null,
@@ -206,26 +168,17 @@ export default function RoomClient({ access }: { access: RoomAccess }) {
     bound,
     rejection,
   });
-  // Shared actions (run, language, reset) only make sense against the live
-  // shared document - not before it's loaded, and not while offline.
   const canAct = phase.kind === "ready" && !isViewOnly;
   const indicator = phaseIndicator(phase);
 
   const [run, setRun] = useState<RunState>(IDLE_RUN);
   const [language, setLanguage] = useState<Language>(DEFAULT_LANGUAGE);
-  // Every awareness client id currently present (including this one's) -
-  // decides whether a "running" run's runner is still here.
   const [presentClientIds, setPresentClientIds] = useState<ReadonlySet<number>>(new Set());
-  // Set by a timer RUN_STALE_AFTER_MS after this client first sees a run,
-  // measured on this client's own clock so clock skew between machines
-  // can't make a fresh run look stale.
+  // Timed on this client's own clock, so clock skew between machines can't make a fresh run look stale.
   const [timedOutRunKey, setTimedOutRunKey] = useState<string | null>(null);
-  // HTML/CSS/JS's live preview - client-side only, never touches yExecution.
   const [htmlPreviewSrc, setHtmlPreviewSrc] = useState("");
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [panelOpen, setPanelOpen] = useState(false);
-  // Ids, not a count: a message is unread until this client has seen that
-  // specific message, however concurrent sends end up ordered in the array.
   const [seenChatIds, setSeenChatIds] = useState<ReadonlySet<string>>(new Set());
 
   const ydocRef = useRef<Y.Doc | null>(null);
@@ -233,14 +186,10 @@ export default function RoomClient({ access }: { access: RoomAccess }) {
   const yChatRef = useRef<Y.Array<ChatMessage> | null>(null);
   const providerRef = useRef<WebsocketProvider | null>(null);
   const identityRef = useRef<UserIdentity | null>(null);
-  // True only while this client is writing a language template into the
-  // editor, so the edit observer doesn't count that as someone's edit.
+  // Lets the edit observer ignore this client's own template writes.
   const applyingTemplateRef = useRef(false);
 
-  // A run nobody is going to finish: its runner left, or it's gone
-  // unanswered for too long. Only trusted while the room is ready - a
-  // disconnected client loses every remote awareness state, which would
-  // otherwise make every run look abandoned.
+  // Only trusted while ready: a disconnected client loses all remote awareness, so every run would look abandoned.
   const runKey = run.status === "running" ? (run.runId ?? "legacy") : null;
   useEffect(() => {
     if (!runKey) return;
@@ -255,9 +204,6 @@ export default function RoomClient({ access }: { access: RoomAccess }) {
 
   const unreadChatCount = panelOpen ? 0 : chatMessages.filter((m) => !seenChatIds.has(m.id)).length;
 
-  // Marks every message visible right now as "seen" - called on both open
-  // and close, since either transition means the user just looked at (or
-  // stopped looking at) the current message list.
   function markChatSeen() {
     setSeenChatIds(new Set(chatMessages.map((m) => m.id)));
   }
@@ -276,9 +222,6 @@ export default function RoomClient({ access }: { access: RoomAccess }) {
     setEditorInstance(editor);
   };
 
-  // Pushes identity changes into awareness without tearing down the
-  // connection - kept as a ref since the connection effect below doesn't
-  // depend on identity.
   useEffect(() => {
     identityRef.current = identity;
     if (identity) {
@@ -290,8 +233,6 @@ export default function RoomClient({ access }: { access: RoomAccess }) {
     if (!editorInstance) return;
 
     let cancelled = false;
-    // Starts each connection from a clean slate if this effect re-runs for a
-    // different roomId.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setRejection(null);
     setProviderStatus("connecting");
@@ -312,12 +253,9 @@ export default function RoomClient({ access }: { access: RoomAccess }) {
       provider.awareness.setLocalStateField("user", identityRef.current);
     }
     provider.on("status", ({ status }: { status: ProviderStatus }) => setProviderStatus(status));
-    // Only fires for a terminal close (4400-4499), after which y-websocket
-    // stops retrying.
     provider.on("closed", ({ code, reason }: { code: number; reason: string }) =>
       setRejection({ code, reason: reason || "The collaboration server refused the connection." })
     );
-    // Fires true after each (re)connect's initial sync, false on disconnect.
     provider.on("sync", (isSynced: boolean) => setSynced(isSynced));
 
     const updateRemoteUsers = () => {
@@ -345,20 +283,14 @@ export default function RoomClient({ access }: { access: RoomAccess }) {
     yChat.observe(updateChatMessages);
     updateChatMessages();
 
-    // The first real edit from this client clears the room's "pristine"
-    // flag for everyone. Remote edits are skipped (their author's client
-    // clears it), and so is this client applying a template itself.
+    // A local edit that isn't a template write clears "pristine" for the whole room.
     const markEdited = (event: Y.YTextEvent) => {
       if (!event.transaction.local || applyingTemplateRef.current) return;
       if (yExecution.get("pristine") !== false) yExecution.set("pristine", false);
     };
     ytext.observe(markEdited);
 
-    // Bind only once y-monaco has loaded AND the initial sync has completed,
-    // then seed in the same tick - doing these separately left a window
-    // where a fast typist could interleave keystrokes with the seed insert,
-    // corrupting the CRDT in a brand-new room. y-monaco is dynamically
-    // imported since it touches `window` at module scope.
+    // Bind and seed in one tick after the initial sync, so early keystrokes can't interleave with the seed insert.
     const syncPromise = new Promise<void>((resolve) => provider.once("sync", () => resolve()));
 
     Promise.all([import("y-monaco"), syncPromise]).then(([{ MonacoBinding }]) => {
@@ -399,11 +331,8 @@ export default function RoomClient({ access }: { access: RoomAccess }) {
     };
   }, [editorInstance, collabRoomKey, isViewOnly]);
 
-  // Debounced live preview for HTML/CSS/JS: reads from the same Yjs-synced
-  // Monaco model everyone's editing, for local and remote edits alike.
   useEffect(() => {
     if (!editorInstance || !isLivePreviewLanguage(language)) return;
-    // Seeds immediately on entering html mode, not just on future edits.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setHtmlPreviewSrc(editorInstance.getValue());
     let debounceTimer: ReturnType<typeof setTimeout> | undefined;
@@ -418,12 +347,7 @@ export default function RoomClient({ access }: { access: RoomAccess }) {
     };
   }, [editorInstance, language]);
 
-  // Replaces the shared code with a language's template and marks the room
-  // pristine. Via Monaco's model API, not ytext.delete()+insert() directly -
-  // the latter hit a y-monaco edge case that left stale trailing lines in
-  // the visible editor when replacing a longer snippet with a shorter one.
-  // setValue reaches ytext synchronously through the binding, so the
-  // applyingTemplateRef window covers the resulting ytext change.
+  // Via Monaco's model, not ytext.delete()+insert(), which left stale lines behind in y-monaco.
   function applyTemplate(next: Language) {
     const ydoc = ydocRef.current;
     const yExecution = yExecutionRef.current;
@@ -438,21 +362,12 @@ export default function RoomClient({ access }: { access: RoomAccess }) {
     }
   }
 
-  // KNOWN LIMITATION: if two people change the language at nearly the same
-  // moment, each locally swaps in their own new default, and Yjs's CRDT -
-  // correctly, per how concurrent inserts merge - can keep both instead of
-  // one clobbering the other, concatenating the two templates (verified
-  // with two real clients). Since neither of those was a real edit, the
-  // room stays pristine, so the next language change (or Reset) replaces
-  // the merged text cleanly - previously a text comparison could never
-  // match it again and the dropdown looked stuck.
+  // Concurrent switches can merge both templates; the room stays pristine, so the next switch or Reset replaces them.
   function handleLanguageChange(next: Language) {
     const ydoc = ydocRef.current;
     const yExecution = yExecutionRef.current;
     if (!ydoc || !yExecution || !canAct) return;
 
-    // Only swap in the new template if nobody has edited the current one -
-    // never overwrite real code.
     const previousLanguage = readLanguage(yExecution);
     const untouched = isTemplatePristine(yExecution, ydoc.getText("monaco"));
 
@@ -462,8 +377,6 @@ export default function RoomClient({ access }: { access: RoomAccess }) {
     if (untouched) applyTemplate(next);
   }
 
-  // Unconditional, unlike the auto-swap above - no "is it untouched" check,
-  // just a confirm and a full replace.
   function handleResetToDefault() {
     if (!canAct || !editorInstance) return;
     const confirmed = window.confirm(
@@ -479,14 +392,12 @@ export default function RoomClient({ access }: { access: RoomAccess }) {
     const yExecution = yExecutionRef.current;
     if (!ydoc || !yExecution || !identity || !canAct || running || !isExecutable(language)) return;
 
-    // Handled before touching yExecution: that state is shared, so a free
-    // user's rejected run would otherwise show an error to the whole room.
+    // Checked before writing shared state, so a rejected run doesn't show an error to the whole room.
     if (needsPro) {
       handleUpgrade();
       return;
     }
 
-    // Also replaces an interrupted run - see runInterrupted above.
     const runId = crypto.randomUUID();
     ydoc.transact(() => {
       yExecution.set("status", "running");
@@ -497,9 +408,7 @@ export default function RoomClient({ access }: { access: RoomAccess }) {
       yExecution.set("error", null);
     });
 
-    // Writes this run's outcome only if it's still the room's current run -
-    // someone may have replaced it after it looked stale to them, and the
-    // room may have been left (ydoc destroyed) while the request was out.
+    // Only writes if this is still the room's current run and the room is still open.
     const finishRun = (apply: () => void) => {
       if (ydocRef.current !== ydoc) return;
       ydoc.transact(() => {
@@ -551,7 +460,6 @@ export default function RoomClient({ access }: { access: RoomAccess }) {
       ts: Date.now(),
     };
     ydoc.transact(() => yChat.push([message]));
-    // Length only, never the text itself - see src/lib/analytics.ts.
     track("chat_message_sent", { messageLength: trimmed.length });
   }
 
@@ -560,8 +468,6 @@ export default function RoomClient({ access }: { access: RoomAccess }) {
       await navigator.clipboard.writeText(window.location.href);
       flashCopied();
     } catch {
-      // Clipboard API unavailable (e.g. insecure context) - nothing to fall
-      // back to that's worth the complexity for a portfolio project.
     }
   }
 
@@ -575,7 +481,6 @@ export default function RoomClient({ access }: { access: RoomAccess }) {
       const data = await res.json();
       if (res.ok && data.url) window.location.href = data.url;
     } catch {
-      // Nothing to fall back to - the button just won't navigate.
     }
   }
 
@@ -586,16 +491,10 @@ export default function RoomClient({ access }: { access: RoomAccess }) {
       flashCopiedViewLink();
       track("spectator_link_copied");
     } catch {
-      // Same as handleCopyLink above - no fallback worth the complexity here.
     }
   }
 
-  // Whoever clicks Run needs Pro for a Pro language, not the room's host.
-  // Not flagged while the viewer is still loading, so a Pro user doesn't
-  // see the lock flash on page load.
   const needsPro = isProLanguage(language) && !isPro && !viewerLoading;
-  // Self is marked explicitly rather than assumed to be the first chip -
-  // with no identity yet, the first chip is someone else's.
   const activeUsers: { user: UserIdentity; isSelf: boolean; clientId?: string }[] = [
     ...(identity ? [{ user: identity, isSelf: true }] : []),
     ...Object.entries(remoteUsers).map(([clientId, user]) => ({ user, isSelf: false, clientId })),
@@ -839,7 +738,6 @@ export default function RoomClient({ access }: { access: RoomAccess }) {
             <div className={styles.outputHeader}>
               <span>Preview</span>
             </div>
-            {/* See htmlPreview.ts for the sandbox/CSP isolation this relies on. */}
             <iframe
               title="Live HTML/CSS/JS preview"
               className={styles.previewFrame}

@@ -9,19 +9,6 @@ import styles from "./sign-in.module.css";
 const CODE_LENGTH = 6;
 const emptyCode = () => Array<string>(CODE_LENGTH).fill("");
 
-/**
- * The sign-in flow as one state:
- *
- *   enter-email -> sending -> enter-code -> verifying -> redirecting
- *        ^            |            ^            |
- *        +-- error ---+            +-- error ---+
- *
- * A failure returns to the step the user retries from, carrying the error
- * there - so an error and the "we sent a code" confirmation can never be
- * mixed up, and the inputs are disabled exactly while a request is out.
- * "redirecting" keeps everything disabled while navigating away, so a
- * second submit can't race the redirect with an already-used code.
- */
 type Phase =
   | { kind: "enter-email"; error: string | null }
   | { kind: "sending" }
@@ -49,7 +36,6 @@ export default function SignInPage() {
     requestAnimationFrame(() => otpInputRefs.current[index]?.focus());
   }
 
-  // Applies new digits and auto-submits once all six are in.
   function updateCode(next: string[]) {
     setCodeDigits(next);
     if (next.every(Boolean)) void submitCode(next.join(""));
@@ -122,19 +108,13 @@ export default function SignInPage() {
     }
   }
 
-  // Guarded on the phase, not a separate ref: React flushes each input
-  // event's state update before the next event runs, so by the time a
-  // second submit could fire (Enter after the sixth digit auto-submitted)
-  // the phase is already "verifying".
+  // React flushes each input event before the next, so a second submit already sees "verifying".
   async function submitCode(submittedCode: string) {
     if (phase.kind !== "enter-code" || submittedCode.length !== CODE_LENGTH) return;
     const { sentTo } = phase;
     setPhase({ kind: "verifying", sentTo });
 
     const failWith = (error: string) => {
-      // The code just tried is spent or wrong either way - clear it so the
-      // next attempt starts clean instead of editing one digit and
-      // auto-resubmitting the rest.
       setCodeDigits(emptyCode());
       setPhase({ kind: "enter-code", sentTo, error });
       focusOtpInput(0);

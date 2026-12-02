@@ -4,16 +4,6 @@ import { useEffect, useMemo, useState } from "react";
 import { useSession } from "next-auth/react";
 import { colorForSeed, identityFromSeed, type UserIdentity } from "@/lib/identity";
 
-/**
- * Who is looking at the room, as one state instead of session status,
- * session.user, plan, a localStorage name and a URL override checked
- * separately at each use. Every "is this person signed in / Pro / named
- * yet" question on the room page should read from here.
- *
- * Signed-in visitors use their verified email identity. Visitors who choose
- * not to sign in can still pick a local display name and collaborate.
- */
-
 const NAME_STORAGE_KEY = "pairpad:display-name";
 const MAX_NAME_LENGTH = 40;
 
@@ -25,14 +15,8 @@ export type SignedInUser = {
 };
 
 export type Viewer =
-  // The session hasn't resolved yet, or (for an anonymous visitor) the
-  // stored name hasn't been read yet. Nothing that depends on identity or
-  // plan should render as a decision in this state - no lock icons, no
-  // sign-in button, no name prompt.
   | { kind: "loading" }
   | { kind: "anonymous-needs-name" }
-  // canRename is false for a name forced by the URL (?name=, used by demo
-  // recordings) - it isn't stored, so there's nothing to change.
   | { kind: "anonymous"; identity: UserIdentity; canRename: boolean }
   | { kind: "signed-in"; identity: UserIdentity; plan: "free" | "pro"; user: SignedInUser };
 
@@ -40,7 +24,6 @@ function readStoredName(): string | null {
   try {
     return localStorage.getItem(NAME_STORAGE_KEY);
   } catch {
-    // Storage blocked (private mode, disabled site data) - ask for a name.
     return null;
   }
 }
@@ -49,19 +32,16 @@ function writeStoredName(name: string) {
   try {
     localStorage.setItem(NAME_STORAGE_KEY, name);
   } catch {
-    // Still used for this visit via state, just not remembered.
   }
 }
 
 export function useViewer(nameOverride: string | null) {
   const { data: session, status } = useSession();
 
-  // undefined = haven't checked localStorage yet; null = checked, nothing
-  // stored; string = a name is stored.
+  // undefined = not read yet, null = nothing stored.
   const [storedName, setStoredName] = useState<string | null | undefined>(undefined);
   useEffect(() => {
     if (nameOverride) return;
-    // localStorage doesn't exist during SSR, so this can't run at module scope.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setStoredName(readStoredName());
   }, [nameOverride]);
@@ -98,8 +78,6 @@ export function useViewer(nameOverride: string | null) {
     return { kind: "anonymous", identity: { name: storedName, color: colorForSeed(storedName) }, canRename: true };
   }, [status, session, nameOverride, storedName]);
 
-  // Derived rather than stored on its own, so a rename left open can't
-  // outlive the state it applies to (e.g. the visitor signs in meanwhile).
   const isRenaming = renameRequested && viewer.kind === "anonymous" && viewer.canRename;
   const showNamePrompt = viewer.kind === "anonymous-needs-name" || isRenaming;
 

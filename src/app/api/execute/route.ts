@@ -76,11 +76,6 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Free languages stay open to anonymous visitors; only Pro ones need a
-  // session, so the common path doesn't pay for an auth lookup. That means
-  // code_run events below only carry a userId for Pro-language runs - this
-  // session isn't re-fetched just for analytics, since auth() here means a
-  // Mongo round-trip (see auth.ts), the exact cost this avoids.
   let session: Session | null = null;
   if (isProLanguage(language)) {
     session = await auth();

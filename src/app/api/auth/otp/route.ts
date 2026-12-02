@@ -28,8 +28,6 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    // A new code couldn't be used anyway until the lockout ends - say so
-    // instead of sending one that will be rejected.
     if (await isEmailOtpLocked(email)) {
       return NextResponse.json(
         { error: "Too many incorrect codes for this email. Try again in an hour." },

@@ -17,9 +17,6 @@ export type ChatMessage = {
 type SidePanelProps = {
   open: boolean;
   onClose: () => void;
-  // null for a spectator (view-only link): they never learn the room id,
-  // and the collab server drops their writes - so chat sending and video
-  // are switched off rather than appearing to work.
   roomId: string | null;
   identity: UserIdentity | null;
   messages: ChatMessage[];
@@ -34,7 +31,6 @@ const PEER_STATUS_SUFFIX: Record<PeerStatus, string> = {
   reconnecting: " · reconnecting…",
 };
 
-// The line under the video grid - null once there's nothing to say.
 function callStatusText(phase: CallPhase, peerCount: number): string | null {
   switch (phase.kind) {
     case "acquiring-media":
@@ -48,8 +44,6 @@ function callStatusText(phase: CallPhase, peerCount: number): string | null {
   }
 }
 
-// A <video> bound to a MediaStream - srcObject isn't a plain HTML attribute,
-// so it has to be set imperatively rather than passed as a prop.
 function VideoTile({
   stream,
   label,
@@ -77,8 +71,6 @@ function VideoTile({
   );
 }
 
-// Always rendered (visibility is CSS-only) so closing the panel doesn't
-// drop an in-progress call or reset chat scroll.
 export default function SidePanel({ open, onClose, roomId, identity, messages, onSendMessage }: SidePanelProps) {
   const [activeTab, setActiveTab] = useState<PanelTab>("chat");
   const [draft, setDraft] = useState("");
@@ -88,7 +80,6 @@ export default function SidePanel({ open, onClose, roomId, identity, messages, o
   const isSpectator = roomId === null;
   const canChat = identity !== null && !isSpectator;
 
-  // Not gated on activeTab too - switching to Chat must not drop the call.
   const mesh = useWebRTCMesh({ roomId: roomId ?? "", identity, active: joinedVideo && !isSpectator });
 
   useEffect(() => {

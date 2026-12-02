@@ -12,7 +12,6 @@ export default async function RoomsPage() {
   const userId = session?.user?.id;
   if (!userId) redirect("/");
 
-  // Degrade to an unavailable state rather than crashing the page.
   let history: RoomHistoryDoc[] = [];
   let unavailable = false;
   try {

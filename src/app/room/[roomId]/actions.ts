@@ -6,9 +6,6 @@ import { logEvent, type EventType } from "@/lib/analytics";
 import { checkRateLimit } from "@/lib/rateLimit";
 import { createViewToken, decryptViewToken } from "@/lib/viewLink";
 
-// Only events a client is actually allowed to report. Deliberately not the
-// full EventType union - "pro_activated" etc. are set only from the
-// Paystack webhook, never from a request a visitor's own browser can shape.
 const CLIENT_EVENT_TYPES = [
   "room_joined",
   "language_changed",
@@ -28,11 +25,6 @@ async function getClientKey(): Promise<string> {
   return "unknown";
 }
 
-// Pro-only, and checked here rather than in the browser: the token is what
-// makes a link view-only, so handing one out is the actual feature. The
-// plan is read fresh on every auth() call (see src/auth.ts), so a lapsed
-// subscription stops generating links immediately. Returns null when not
-// allowed.
 export async function createViewLink(roomId: string): Promise<string | null> {
   if (typeof roomId !== "string" || roomId.length === 0 || roomId.length > 200) return null;
   const session = await auth();
@@ -40,9 +32,6 @@ export async function createViewLink(roomId: string): Promise<string | null> {
   return createViewToken(roomId);
 }
 
-// room_joined for a spectator - the only event a view-only client reports.
-// Takes the token, not a room id: a spectator's browser never learns the
-// room id (that would let them edit), so it's resolved here instead.
 export async function trackSpectatorJoined(viewToken: string) {
   const roomId = typeof viewToken === "string" ? decryptViewToken(viewToken) : null;
   if (!roomId) return;
@@ -57,9 +46,6 @@ export async function trackSpectatorJoined(viewToken: string) {
   });
 }
 
-// Small, fixed metadata only - never free-form text. Each call site below
-// passes exactly the fields that type needs (see EVENT_TYPES in analytics.ts
-// for what each one means).
 export async function trackEvent(
   type: ClientEventType,
   roomId: string,
@@ -71,7 +57,6 @@ export async function trackEvent(
   if (!checkRateLimit(`track:${clientKey}`, RATE_LIMIT).allowed) return;
 
   const session = await auth();
-  // logEvent never throws - see src/lib/analytics.ts.
   await logEvent(type, {
     roomId,
     userId: session?.user?.id ?? null,

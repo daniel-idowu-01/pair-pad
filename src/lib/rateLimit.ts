@@ -1,13 +1,3 @@
-/**
- * In-memory fixed-window rate limiter, keyed by an arbitrary string (e.g. client IP).
- *
- * Shortcut: this only limits requests within a single Node process, so it resets on
- * redeploy and does not coordinate across multiple server instances. Fine for a
- * single-instance portfolio deployment; a production multi-instance setup would need
- * a shared store (e.g. Redis) instead. Anything that must survive a restart (the
- * sign-in code lockout, for one) is stored in Mongo instead - see emailOtp.ts.
- */
-
 type Bucket = {
   count: number;
   windowStart: number;
@@ -16,9 +6,6 @@ type Bucket = {
 
 const buckets = new Map<string, Bucket>();
 
-// Expired buckets are swept at most this often, on the next call after it
-// elapses - no timer to leak or keep the process alive. Without this, every
-// key ever seen (one per client IP, email, ...) stayed in memory forever.
 const SWEEP_INTERVAL_MS = 60_000;
 let lastSweep = Date.now();
 
