@@ -1,4 +1,6 @@
+import { Suspense } from "react";
 import Link from "next/link";
+import UpgradeNotice from "@/app/UpgradeNotice";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { getRoomsCollection, type RoomHistoryDoc } from "@/lib/mongo";
@@ -10,7 +12,6 @@ export default async function RoomsPage() {
   const userId = session?.user?.id;
   if (!userId) redirect("/");
 
-  // Degrade to an unavailable state rather than crashing the page.
   let history: RoomHistoryDoc[] = [];
   let unavailable = false;
   try {
@@ -30,6 +31,10 @@ export default async function RoomsPage() {
             Home
           </Link>
         </div>
+
+        <Suspense fallback={null}>
+          <UpgradeNotice />
+        </Suspense>
 
         {unavailable ? (
           <p className={styles.empty}>Room history is temporarily unavailable. Try again in a moment.</p>

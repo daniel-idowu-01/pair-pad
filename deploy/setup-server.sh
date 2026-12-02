@@ -1,23 +1,4 @@
 #!/usr/bin/env bash
-# pair pad - fresh Ubuntu server setup. Run as root (or via sudo) on a clean
-# Ubuntu 22.04/24.04 box. Installs Docker Engine, Node.js, and Caddy; creates
-# a dedicated non-root service user (in the docker group, so it can run the
-# sandboxed `docker run` calls sandbox.ts makes); clones/builds the app; and
-# installs + starts everything as systemd services behind Caddy's automatic
-# HTTPS.
-#
-# Safe to re-run: each step checks whether it already applies before acting.
-#
-# Required environment variables:
-#   REPO_URL            e.g. https://github.com/daniel-idowu-01/pair-pad.git
-#   SITE_ADDRESS        e.g. 203-0-113-42.sslip.io (no https://, no path)
-#   AUTH_SECRET         a random string - `openssl rand -base64 33`
-#   RESEND_API_KEY      API key from resend.com
-#   EMAIL_FROM          verified sender, e.g. "Pair Pad <auth@example.com>"
-#
-# Usage:
-#   REPO_URL=... SITE_ADDRESS=... AUTH_SECRET=... RESEND_API_KEY=... EMAIL_FROM=... \
-#     ./setup-server.sh
 
 set -euo pipefail
 
@@ -107,19 +88,9 @@ docker pull gcc:14
 docker pull rust:1-alpine
 docker pull ruby:3.3-alpine
 docker pull php:8.3-cli-alpine
-# Swift and Kotlin are both suspended for now - see the README's "Swift and
-# Kotlin support both exist..." note. Uncomment once ready to reactivate:
-# docker pull swift:5.10-jammy
 
-# Not a plain pull like the images above - see deploy/go-sandbox/Dockerfile
-# for why Go needs a locally-built image with a pre-warmed build cache.
 echo "==> Building Go sandbox image"
 docker build -t pair-pad-go-sandbox:1.23-alpine deploy/go-sandbox
-
-# Kotlin is suspended (see the README note above) - its image build is ready
-# but not run here. Uncomment once ready to reactivate:
-# echo "==> Building Kotlin sandbox image"
-# docker build -t pair-pad-kotlin-sandbox:2.0.21 deploy/kotlin-sandbox
 
 echo "==> Installing systemd services"
 cp deploy/pair-pad-web.service /etc/systemd/system/

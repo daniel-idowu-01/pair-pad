@@ -1,27 +1,44 @@
-import { getUsersCollection } from "@/lib/mongo";
+import type { Filter } from "mongodb";
+import { getUsersCollection, type UserBillingDoc } from "@/lib/mongo";
 
-// Single place that reads/writes plan state, so the app's session callback
-// and the Paystack routes agree on what "Pro" means.
+// Renewals are charged on the end date and webhooks lag, so paying users must not drop to free in between. Mirrored in server/collab-server.mjs.
+export const PRO_GRACE_PERIOD_MS = 3 * 24 * 60 * 60 * 1000;
+
+export function isProActive(doc: Pick<UserBillingDoc, "plan" | "status" | "currentPeriodEnd"> | null, now = new Date()): boolean {
+  if (doc?.plan !== "pro" || doc.status !== "active") return false;
+  if (!doc.currentPeriodEnd) return true;
+  return doc.currentPeriodEnd.getTime() + PRO_GRACE_PERIOD_MS > now.getTime();
+}
+
+export function activeProFilter(now = new Date()): Filter<UserBillingDoc> {
+  return {
+    plan: "pro",
+    status: "active",
+    $or: [
+      { currentPeriodEnd: null },
+      { currentPeriodEnd: { $gt: new Date(now.getTime() - PRO_GRACE_PERIOD_MS) } },
+    ],
+  };
+}
+
 export async function getUserPlan(userId: string): Promise<"free" | "pro"> {
   try {
     const users = await getUsersCollection();
     const doc = await users.findOne({ _id: userId });
-    return doc?.plan === "pro" && doc.status === "active" ? "pro" : "free";
+    return isProActive(doc) ? "pro" : "free";
   } catch (err) {
     console.error(`Failed to read plan for user "${userId}":`, err);
     return "free";
   }
 }
 
-// Later subscription-lifecycle webhooks (create/disable, invoice failures)
-// carry a Paystack customer, not our original checkout metadata - this finds
-// the user a prior activatePro() call already linked to that customer.
 export async function getUserIdByCustomerCode(customerCode: string): Promise<string | null> {
   const users = await getUsersCollection();
   const doc = await users.findOne({ paystackCustomerCode: customerCode });
   return doc?._id ?? null;
 }
 
+// Overwritten even with null: keeping a stale date would revoke a user who just renewed.
 export async function activatePro(
   userId: string,
   info: {
@@ -58,10 +75,6 @@ export async function deactivatePro(userId: string): Promise<void> {
   );
 }
 
-// A failed renewal charge isn't necessarily the end of the subscription
-// (Paystack retries), so this doesn't drop plan to "free" outright - but
-// getUserPlan() only treats status "active" as Pro, so access is suspended
-// immediately regardless.
 export async function markPastDue(userId: string): Promise<void> {
   const users = await getUsersCollection();
   await users.updateOne(

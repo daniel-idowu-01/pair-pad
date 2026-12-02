@@ -1,8 +1,10 @@
 import crypto from "node:crypto";
-import { getEmailOtpsCollection } from "@/lib/mongo";
+import { getEmailOtpFailuresCollection, getEmailOtpsCollection } from "@/lib/mongo";
 
 const OTP_TTL_MS = 10 * 60 * 1000;
 const MAX_ATTEMPTS = 5;
+const MAX_FAILURES_PER_WINDOW = 10;
+const FAILURE_WINDOW_MS = 60 * 60 * 1000;
 
 function otpEmailHtml(code: string): string {
   const year = new Date().getFullYear();
@@ -92,8 +94,32 @@ export async function createEmailOtp(email: string): Promise<string> {
   return code;
 }
 
+export async function isEmailOtpLocked(email: string): Promise<boolean> {
+  const failures = await getEmailOtpFailuresCollection();
+  const row = await failures.findOne({ _id: email, expiresAt: { $gt: new Date() } });
+  return (row?.failures ?? 0) >= MAX_FAILURES_PER_WINDOW;
+}
+
+async function recordFailure(email: string) {
+  const failures = await getEmailOtpFailuresCollection();
+  const now = new Date();
+  // Replace an expired window the TTL monitor hasn't swept yet.
+  await failures.deleteOne({ _id: email, expiresAt: { $lte: now } });
+  await failures.updateOne(
+    { _id: email },
+    { $inc: { failures: 1 }, $setOnInsert: { expiresAt: new Date(now.getTime() + FAILURE_WINDOW_MS) } },
+    { upsert: true }
+  );
+}
+
 export async function verifyEmailOtp(email: string, code: string): Promise<boolean> {
-  if (!/^\d{6}$/.test(code)) return false;
+  // Checked first: a lockout that still accepted a correct guess wouldn't stop guessing.
+  if (await isEmailOtpLocked(email)) return false;
+
+  if (!/^\d{6}$/.test(code)) {
+    await recordFailure(email);
+    return false;
+  }
 
   const otps = await getEmailOtpsCollection();
   const match = await otps.findOneAndDelete({
@@ -103,12 +129,17 @@ export async function verifyEmailOtp(email: string, code: string): Promise<boole
     attempts: { $lt: MAX_ATTEMPTS },
   });
 
-  if (match) return true;
+  if (match) {
+    const failures = await getEmailOtpFailuresCollection();
+    await failures.deleteOne({ _id: email });
+    return true;
+  }
 
   await otps.updateOne(
     { _id: email, expiresAt: { $gt: new Date() } },
     { $inc: { attempts: 1 } }
   );
+  await recordFailure(email);
   return false;
 }
 

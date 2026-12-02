@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { UserIdentity } from "@/lib/identity";
-import { useWebRTCMesh } from "./useWebRTCMesh";
+import { useWebRTCMesh, type CallPhase, type PeerStatus } from "./useWebRTCMesh";
 import { trackEvent } from "./actions";
 import styles from "./room.module.css";
 
@@ -17,7 +17,7 @@ export type ChatMessage = {
 type SidePanelProps = {
   open: boolean;
   onClose: () => void;
-  roomId: string;
+  roomId: string | null;
   identity: UserIdentity | null;
   messages: ChatMessage[];
   onSendMessage: (text: string) => void;
@@ -25,8 +25,25 @@ type SidePanelProps = {
 
 type PanelTab = "chat" | "video";
 
-// A <video> bound to a MediaStream - srcObject isn't a plain HTML attribute,
-// so it has to be set imperatively rather than passed as a prop.
+const PEER_STATUS_SUFFIX: Record<PeerStatus, string> = {
+  connecting: " · connecting…",
+  connected: "",
+  reconnecting: " · reconnecting…",
+};
+
+function callStatusText(phase: CallPhase, peerCount: number): string | null {
+  switch (phase.kind) {
+    case "acquiring-media":
+      return "Waiting for camera/microphone access…";
+    case "signaling":
+      return phase.reconnecting ? "Lost the call connection - reconnecting…" : "Joining the call…";
+    case "in-call":
+      return peerCount === 0 ? "You're the only one here. Others will appear when they join." : null;
+    default:
+      return null;
+  }
+}
+
 function VideoTile({
   stream,
   label,
@@ -54,16 +71,16 @@ function VideoTile({
   );
 }
 
-// Always rendered (visibility is CSS-only) so closing the panel doesn't
-// drop an in-progress call or reset chat scroll.
 export default function SidePanel({ open, onClose, roomId, identity, messages, onSendMessage }: SidePanelProps) {
   const [activeTab, setActiveTab] = useState<PanelTab>("chat");
   const [draft, setDraft] = useState("");
   const [joinedVideo, setJoinedVideo] = useState(false);
   const messagesRef = useRef<HTMLDivElement>(null);
 
-  // Not gated on activeTab too - switching to Chat must not drop the call.
-  const mesh = useWebRTCMesh({ roomId, identity, active: joinedVideo });
+  const isSpectator = roomId === null;
+  const canChat = identity !== null && !isSpectator;
+
+  const mesh = useWebRTCMesh({ roomId: roomId ?? "", identity, active: joinedVideo && !isSpectator });
 
   useEffect(() => {
     const el = messagesRef.current;
@@ -73,7 +90,7 @@ export default function SidePanel({ open, onClose, roomId, identity, messages, o
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const trimmed = draft.trim();
-    if (!trimmed) return;
+    if (!trimmed || !canChat) return;
     onSendMessage(trimmed);
     setDraft("");
   }
@@ -121,18 +138,34 @@ export default function SidePanel({ open, onClose, roomId, identity, messages, o
             className={styles.chatInput}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
-            placeholder={identity ? "Message" : "Pick a name to chat"}
-            disabled={!identity}
+            placeholder={isSpectator ? "Chat is off on view-only links" : identity ? "Message" : "Pick a name to chat"}
+            disabled={!canChat}
             maxLength={500}
           />
-          <button className={styles.chatSendButton} type="submit" disabled={!identity || !draft.trim()}>
+          <button className={styles.chatSendButton} type="submit" disabled={!canChat || !draft.trim()}>
             Send
           </button>
         </form>
       </div>
 
       <div className={styles.panelBody} hidden={activeTab !== "video"}>
-        {joinedVideo ? (
+        {isSpectator ? (
+          <div className={styles.videoJoinWrap}>
+            <p className={styles.modalSubtitle}>Video calls aren&apos;t available on view-only links.</p>
+          </div>
+        ) : joinedVideo && mesh.phase.kind === "failed" ? (
+          <div className={styles.videoJoinWrap}>
+            <p className={styles.stderr}>{mesh.phase.message}</p>
+            <div className={styles.videoControls}>
+              <button type="button" className={styles.modalPrimaryButton} onClick={mesh.retry}>
+                Try again
+              </button>
+              <button type="button" className={styles.leaveCallButton} onClick={() => setJoinedVideo(false)}>
+                Leave call
+              </button>
+            </div>
+          </div>
+        ) : joinedVideo ? (
           <>
             <div className={styles.videoGrid}>
               <VideoTile stream={mesh.localStream} label={`${identity?.name ?? "You"} (you)`} muted />
@@ -140,17 +173,19 @@ export default function SidePanel({ open, onClose, roomId, identity, messages, o
                 <VideoTile
                   key={peerId}
                   stream={peer.stream}
-                  label={peer.identity?.name ?? "Guest"}
+                  label={`${peer.identity?.name ?? "Guest"}${PEER_STATUS_SUFFIX[peer.status]}`}
                   color={peer.identity?.color}
                 />
               ))}
             </div>
-            {mesh.error && <p className={styles.stderr}>{mesh.error}</p>}
+            {callStatusText(mesh.phase, remotePeers.length) && (
+              <p className={styles.placeholder}>{callStatusText(mesh.phase, remotePeers.length)}</p>
+            )}
             <div className={styles.videoControls}>
-              <button type="button" className={styles.copyButton} onClick={mesh.toggleMic}>
+              <button type="button" className={styles.copyButton} onClick={mesh.toggleMic} disabled={!mesh.localStream}>
                 {mesh.micEnabled ? "Mute" : "Unmute"}
               </button>
-              <button type="button" className={styles.copyButton} onClick={mesh.toggleCam}>
+              <button type="button" className={styles.copyButton} onClick={mesh.toggleCam} disabled={!mesh.localStream}>
                 {mesh.camEnabled ? "Camera off" : "Camera on"}
               </button>
               <button type="button" className={styles.leaveCallButton} onClick={() => setJoinedVideo(false)}>
@@ -169,7 +204,7 @@ export default function SidePanel({ open, onClose, roomId, identity, messages, o
               className={styles.modalPrimaryButton}
               onClick={() => {
                 setJoinedVideo(true);
-                trackEvent("video_call_joined", roomId).catch(() => {});
+                if (roomId) trackEvent("video_call_joined", roomId).catch(() => {});
               }}
               disabled={!identity}
               title={identity ? undefined : "Pick a name first"}

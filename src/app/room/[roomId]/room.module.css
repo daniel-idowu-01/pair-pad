@@ -279,10 +279,6 @@
   min-height: 0;
 }
 
-/* Side-by-side instead of stacked, only for the live HTML/CSS/JS preview -
-   every other language keeps the editor-on-top/output-below layout above.
-   Overridden back to column below 640px (see media query) - a horizontal
-   split has no room to breathe on a phone. */
 .bodyPreview {
   flex-direction: row;
 }
@@ -290,11 +286,16 @@
 .editorWrap {
   flex: 3;
   min-height: 0;
+  position: relative;
+}
+
+.editorOverlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
 }
 
 .bodyPreview .editorWrap {
-  /* Even split with .previewWrap below, not the 3:1 stacked ratio - seeing
-     the rendered result matters as much as the code for this one. */
   flex: 1;
   min-width: 0;
 }
@@ -306,7 +307,7 @@
   justify-content: center;
   color: var(--muted);
   font-size: 0.9rem;
-  background: #1e1e1e; /* matches Monaco's vs-dark background, avoids a flash */
+  background: #1e1e1e;
 }
 
 .editorWrap[data-theme="light"] .editorLoading {
@@ -324,8 +325,6 @@
 }
 
 .previewWrap {
-  /* A left divider between editor and preview, not a top one - this panel
-     sits beside the editor, not below it (see .bodyPreview above). */
   border-top: none;
   border-left: 1px solid var(--border);
   min-height: 0;
@@ -374,8 +373,6 @@
   flex: 1;
   width: 100%;
   border: none;
-  /* White, not the app's dark surface: a preview should render like a real
-     page would in a normal browser tab, not tinted by the editor's theme. */
   background: #fff;
 }
 
@@ -454,9 +451,7 @@
   min-height: 0;
 }
 
-/* Without this, .panelBody's own `display: flex` beats the browser's
-   default `[hidden] { display: none }` (author styles win over UA), so the
-   hidden tab would stay visible and stack on top of the active one. */
+/* Otherwise .panelBody's display: flex overrides the [hidden] attribute. */
 .panelBody[hidden] {
   display: none;
 }
@@ -603,9 +598,6 @@
     row-gap: 0.4rem;
   }
 
-  /* The room-id chip and the "who's here" list already identify the room -
-     the title is redundant on a screen this narrow, so it's the first thing
-     to drop rather than letting everything else get cramped. */
   .title {
     display: none;
   }
@@ -628,8 +620,6 @@
     min-height: 110px;
   }
 
-  /* Back to stacked even for the preview - a side-by-side split leaves
-     neither the editor nor the preview usable at phone width. */
   .bodyPreview {
     flex-direction: column;
   }

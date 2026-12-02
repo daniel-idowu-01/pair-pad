@@ -3,9 +3,7 @@ import { activatePro, deactivatePro, getUserIdByCustomerCode, markPastDue } from
 import { logEvent } from "@/lib/analytics";
 import { verifyWebhookSignature } from "@/lib/paystack";
 
-// Paystack retries on any non-2xx response, so once the signature is valid
-// this always acks with 200 - even for events we don't act on - to avoid
-// pointless retry storms for things we intentionally ignore.
+// Always 200 once the signature is valid, so Paystack doesn't retry events we ignore or failed to process.
 export async function POST(req: NextRequest) {
   const rawBody = await req.text();
   const signature = req.headers.get("x-paystack-signature");
@@ -36,10 +34,7 @@ export async function POST(req: NextRequest) {
     switch (event) {
       case "charge.success":
       case "subscription.create": {
-        // metadata.userId is only present on the original checkout transaction
-        // (charge.success); subscription.create fires from the same signup and
-        // typically shares it, but fall back to the customer-code link the
-        // charge.success handler (or the redirect callback) already stored.
+        // metadata.userId only comes with the checkout charge; otherwise use the stored customer code.
         const userId = data?.metadata?.userId ?? (customerCode ? await getUserIdByCustomerCode(customerCode) : null);
         if (userId) {
           await activatePro(userId, {
@@ -71,14 +66,11 @@ export async function POST(req: NextRequest) {
         break;
       }
       default:
-        // Unrecognized/irrelevant event - ack without acting.
         break;
     }
     return NextResponse.json({ received: true });
   } catch (err) {
     console.error(`Failed to process Paystack webhook event "${event}":`, err);
-    // Still 200: the payload was valid, our own processing failed - a retry
-    // won't fix a bug on our end, and we don't want Paystack hammering us.
     return NextResponse.json({ received: true });
   }
 }

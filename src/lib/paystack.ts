@@ -1,11 +1,5 @@
 import crypto from "node:crypto";
 
-/**
- * Thin wrapper around Paystack's REST API. Plain fetch, no SDK - the surface
- * area needed here (initialize, verify, webhook signature) is small enough
- * that a dependency isn't worth it.
- */
-
 const PAYSTACK_API = "https://api.paystack.co";
 
 function secretKey(): string {
@@ -52,7 +46,6 @@ export type VerifyTransactionResult = {
   customer: { email: string; customer_code: string };
   plan?: string;
   authorization?: { authorization_code: string };
-  // Present when the transaction created/renewed a subscription.
   subscription_code?: string;
 };
 
@@ -67,17 +60,13 @@ export async function verifyTransaction(reference: string): Promise<VerifyTransa
   return body.data as VerifyTransactionResult;
 }
 
-// Paystack signs webhook bodies with HMAC-SHA512 over the raw (unparsed)
-// request body, using the secret key - must run on the raw string, not a
-// re-serialized object, or the hash won't match.
+// Must hash the raw body - a re-serialized object won't match the signature.
 export function verifyWebhookSignature(rawBody: string, signatureHeader: string | null): boolean {
   if (!signatureHeader) return false;
   const expected = Buffer.from(
     crypto.createHmac("sha512", secretKey()).update(rawBody).digest("hex")
   );
   const actual = Buffer.from(signatureHeader);
-  // timingSafeEqual throws on length mismatch rather than returning false -
-  // a malformed/garbage header must not crash the route.
   if (expected.length !== actual.length) return false;
   return crypto.timingSafeEqual(expected, actual);
 }

@@ -2,11 +2,6 @@
 
 import { useEffect, useRef, useState, type ElementType, type ReactNode } from "react";
 
-/**
- * Fades a section in once, the first time it scrolls into view. The
- * "reveal"/"reveal-visible" classes live in globals.css, not a CSS module,
- * so this works from any page.
- */
 export default function Reveal({
   children,
   className = "",

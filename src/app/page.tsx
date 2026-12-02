@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { Suspense, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { Space_Grotesk, JetBrains_Mono } from "next/font/google";
 import { signOut, useSession } from "next-auth/react";
@@ -13,10 +13,9 @@ import {
   subscribeToTheme,
 } from "@/lib/theme";
 import Reveal from "./Reveal";
+import UpgradeNotice from "./UpgradeNotice";
 import styles from "./landing.module.css";
 
-// This page's own font pair, distinct from the Geist Sans/Mono the rest of
-// the app uses - scoped to this route only, /room and /rooms are unaffected.
 const displaySans = Space_Grotesk({
   subsets: ["latin"],
   variable: "--font-landing-sans",
@@ -194,6 +193,10 @@ export default function Home() {
           )}
         </nav>
       </header>
+
+      <Suspense fallback={null}>
+        <UpgradeNotice />
+      </Suspense>
 
       <section className={styles.hero}>
         <div className={styles.heroCopy}>

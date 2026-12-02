@@ -3,9 +3,6 @@ import { auth } from "@/auth";
 import { activatePro } from "@/lib/billing";
 import { verifyTransaction } from "@/lib/paystack";
 
-// Paystack redirects the browser here after the hosted checkout page, with
-// ?reference=... - the transaction is re-verified server-side rather than
-// trusted from the redirect alone, since query params are trivially spoofable.
 export async function GET(req: NextRequest) {
   const reference = req.nextUrl.searchParams.get("reference");
   const session = await auth();

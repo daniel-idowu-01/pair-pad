@@ -1,13 +1,4 @@
 #!/usr/bin/env bash
-#
-# Full production redeploy for pair-pad. Run as root (or via sudo) — the app
-# runs under systemd as the 'pairpad' service user, and this script needs
-# root to restart those services and reload Caddy. git/npm run as 'pairpad'
-# via sudo -u, matching how the app itself runs.
-#
-# Safe to re-run: every step is idempotent.
-#
-# Usage: sudo ./deploy/redeploy.sh [--skip-build] [--skip-caddy]
 
 set -euo pipefail
 
@@ -33,7 +24,6 @@ fail() { echo "ERROR: $*" >&2; exit 1; }
 
 trap 'echo "ERROR: redeploy failed (see above)." >&2' ERR
 
-# --- 1. Pull latest code ---------------------------------------------------
 step "Pulling latest code"
 [ -d .git ] || fail "$APP_DIR is not a git checkout"
 sudo -u pairpad git -C "$APP_DIR" status --porcelain --untracked-files=no | grep -q . && fail "working tree has uncommitted changes - resolve or stash before redeploying"
@@ -42,19 +32,15 @@ BRANCH="$(sudo -u pairpad git -C "$APP_DIR" branch --show-current)"
 sudo -u pairpad git -C "$APP_DIR" fetch origin
 sudo -u pairpad git -C "$APP_DIR" merge --ff-only "origin/$BRANCH" || fail "local $BRANCH has diverged from origin/$BRANCH - resolve manually"
 
-# --- 2. Install dependencies -----------------------------------------------
 step "Installing dependencies (npm ci)"
 sudo -u pairpad npm ci --prefix "$APP_DIR"
 
-# --- 3/4. Build (NEXT_PUBLIC_* vars are baked in at build time, so a stale
-# build silently keeps old values - never just restart after an .env change).
+# NEXT_PUBLIC_* vars are baked in at build time - always rebuild after an .env change.
 ENV_FILE="$APP_DIR/.env.production"
 [ -f "$ENV_FILE" ] || ENV_FILE="$APP_DIR/.env"
 [ -f "$ENV_FILE" ] || fail "neither .env.production nor .env found in $APP_DIR - required for NEXT_PUBLIC_* build-time vars"
 echo "Using env file: $ENV_FILE"
 
-# NextAuth throws a generic "server configuration" error with either of these
-# missing - not always obvious from the symptom, so check explicitly here.
 for var in AUTH_SECRET AUTH_URL RESEND_API_KEY EMAIL_FROM; do
   grep -qE "^${var}=.+" "$ENV_FILE" || echo "WARNING: $var is not set in $ENV_FILE - sign-in will fail with a 'server configuration' error." >&2
 done
@@ -76,7 +62,6 @@ else
   step "Skipping build (--skip-build)"
 fi
 
-# --- 5. Verify the sandbox temp-dir permission fix is present --------------
 step "Checking sandbox temp-dir permission fix"
 SANDBOX_FILE="$APP_DIR/src/lib/sandbox.ts"
 if [ -f "$SANDBOX_FILE" ] \
@@ -90,7 +75,6 @@ else
   echo "         0700 makes /code invisible to the container's root user)." >&2
 fi
 
-# --- 6. Restart both systemd services ---------------------------------------
 step "Restarting pair-pad-web and pair-pad-collab"
 systemctl restart pair-pad-web pair-pad-collab
 sleep 2
@@ -98,7 +82,6 @@ systemctl is-active --quiet pair-pad-web || fail "pair-pad-web failed to start -
 systemctl is-active --quiet pair-pad-collab || fail "pair-pad-collab failed to start - check: journalctl -u pair-pad-collab -n 50"
 echo "OK: both services active"
 
-# --- 7. Sync and reload Caddy -----------------------------------------------
 if $SKIP_CADDY; then
   step "Skipping Caddy (--skip-caddy)"
 else
@@ -109,7 +92,6 @@ else
   systemctl reload caddy || fail "systemctl reload caddy failed"
 fi
 
-# --- 8. Ensure the Mongo container is running (never recreate/remove it) ---
 step "Checking pair-pad-mongo container"
 RUNNING="$(docker inspect -f '{{.State.Running}}' pair-pad-mongo 2>/dev/null)" || fail "pair-pad-mongo container not found - it must already exist (this script never creates/removes it)"
 if [ "$RUNNING" = "true" ]; then

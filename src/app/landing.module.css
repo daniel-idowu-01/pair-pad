@@ -54,8 +54,6 @@
     linear-gradient(to right, var(--lp-grid-line) 1px, transparent 1px),
     linear-gradient(to bottom, var(--lp-grid-line) 1px, transparent 1px);
   background-size: 64px 64px;
-  /* Two fades: .page spans the full page height, so one top-anchored fade
-     would leave the grid invisible before the closing section. */
   mask-image:
     radial-gradient(ellipse 80% 35% at 50% 0%, black 30%, transparent 85%),
     radial-gradient(ellipse 80% 35% at 50% 100%, black 30%, transparent 85%);
@@ -89,8 +87,6 @@
     animation: none;
   }
 }
-
-/* ---------- header ---------- */
 
 .header {
   position: relative;
@@ -208,8 +204,6 @@
   background: var(--lp-accent-surface);
 }
 
-/* ---------- hero ---------- */
-
 .hero {
   position: relative;
   z-index: 1;
@@ -277,14 +271,11 @@
   box-shadow: 0 10px 24px rgba(52, 211, 153, 0.18);
 }
 
-/* ---------- hero terminal panel ---------- */
-
 .heroPanelWrap {
   position: relative;
 }
 
-/* On a wrapper, not .heroPanel itself, since that needs overflow: hidden
-   for its rounded corners, which would clip these. */
+/* On a wrapper because .heroPanel's overflow: hidden would clip these. */
 .heroPanelWrap::before,
 .heroPanelWrap::after {
   content: "";
@@ -480,8 +471,6 @@
   color: var(--lp-fg);
 }
 
-/* ---------- signal ticker ---------- */
-
 .ticker {
   position: relative;
   z-index: 1;
@@ -510,8 +499,6 @@
   height: 5px;
   background: var(--lp-accent);
 }
-
-/* ---------- after-you-join section ---------- */
 
 .afterSection {
   position: relative;
@@ -592,8 +579,6 @@
   line-height: 1.55;
   max-width: 48ch;
 }
-
-/* ---------- language grid section ---------- */
 
 .langSection {
   position: relative;
@@ -678,8 +663,6 @@
   letter-spacing: 0.05em;
   color: var(--lp-muted-2);
 }
-
-/* ---------- two-ways-in section ---------- */
 
 .waysSection {
   position: relative;
@@ -777,8 +760,6 @@
   border-top: 1px solid var(--lp-border);
 }
 
-/* A 3-column row, not the stacked .stepRow pattern above - two distinct
-   numbered-list treatments. */
 .waysStep {
   display: grid;
   grid-template-columns: 3rem minmax(0, 0.7fr) minmax(0, 1.3fr);
@@ -804,8 +785,6 @@
   font-size: 0.85rem;
   line-height: 1.55;
 }
-
-/* ---------- pricing section ---------- */
 
 .pricingSection {
   position: relative;
@@ -935,8 +914,6 @@
   outline-offset: -2px;
 }
 
-/* ---------- footer ---------- */
-
 .footer {
   position: relative;
   z-index: 1;
@@ -960,8 +937,6 @@
 .footerLink:hover {
   color: var(--lp-fg);
 }
-
-/* ---------- responsive ---------- */
 
 @media (max-width: 900px) {
   .hero,

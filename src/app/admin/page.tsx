@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { ADMIN_SESSION_COOKIE, isValidAdminSessionToken } from "@/lib/admin";
+import { ADMIN_SESSION_COOKIE, isAdminSessionActive } from "@/lib/admin";
 import { loadAdminStats, loadRecentEvents } from "@/lib/adminStats";
 import { EVENT_TYPES } from "@/lib/analytics";
 import { adminLogout } from "./login/actions";
@@ -10,9 +10,6 @@ function formatDuration(ms: number): string {
   return ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`;
 }
 
-// Keeps the recent-events table scannable - full objects get unreadable
-// fast, and there's nothing sensitive in metadata to worry about truncating
-// (see src/lib/analytics.ts: no message text, no source code, ever).
 function formatMetadata(metadata: Record<string, unknown>): string {
   const entries = Object.entries(metadata);
   if (entries.length === 0) return "-";
@@ -25,7 +22,7 @@ export default async function AdminPage({
   searchParams: Promise<{ type?: string; room?: string }>;
 }) {
   const store = await cookies();
-  if (!isValidAdminSessionToken(store.get(ADMIN_SESSION_COOKIE)?.value)) redirect("/admin/login");
+  if (!(await isAdminSessionActive(store.get(ADMIN_SESSION_COOKIE)?.value))) redirect("/admin/login");
 
   const { type, room } = await searchParams;
 

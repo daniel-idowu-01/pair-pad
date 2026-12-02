@@ -1,5 +1,6 @@
 import { getEventsCollection, getUsersCollection, type EventDoc } from "@/lib/mongo";
 import { isEventType, type EventType } from "@/lib/analytics";
+import { activeProFilter } from "@/lib/billing";
 
 export type EventTypeCount = { type: string; count: number };
 export type LanguageRunStats = {
@@ -31,10 +32,6 @@ async function countDistinct(field: "roomId" | "userId"): Promise<number> {
   return (rows[0]?.total as number) ?? 0;
 }
 
-// One UTC day's count for a single event type - called twice (room_joined,
-// code_run) and merged by date, rather than one combined $facet pipeline.
-// This dataset is small enough that the extra round trip doesn't matter,
-// and two simple pipelines are easier to read than one nested one.
 async function dailyCounts(type: EventType, since: Date): Promise<Map<string, number>> {
   const events = await getEventsCollection();
   const rows = await events
@@ -71,7 +68,7 @@ export async function loadAdminStats(): Promise<AdminStats> {
       events.countDocuments({}),
       countDistinct("roomId"),
       countDistinct("userId"),
-      users.countDocuments({ plan: "pro", status: "active" }),
+      users.countDocuments(activeProFilter()),
       events.aggregate([{ $group: { _id: "$type", count: { $sum: 1 } } }, { $sort: { count: -1 } }]).toArray(),
       events
         .aggregate([
