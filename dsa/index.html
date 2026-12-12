@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DSA practice path</title>
+<meta name="description" content="Learn data structures and algorithms by doing: 12 stages with short lessons, quizzes and JavaScript coding tasks you run in the browser.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<script>/* Same theme setting as pair-pad.xyz: dark unless light was chosen. */try{document.documentElement.dataset.theme=localStorage.getItem("pair-pad-theme")==="light"?"light":"dark"}catch(e){document.documentElement.dataset.theme="dark"}</script>
+<script type="module" src="js/main.js"></script>
+</head>
+<body>
+<header class="band">
+ <div class="wrap">
+  <div class="top"><button class="theme" id="theme" aria-pressed="false">light mode</button></div>
+  <div>
+   <h1>DSA practice path</h1>
+   <p>Twelve stages that follow <i>Grokking Algorithms</i>. In each one you read a short lesson, check yourself with a quiz, then build the idea in JavaScript and run the tests right here.</p>
+  </div>
+  <div>
+   <div class="big" id="pct">0%</div>
+   <div class="bar"><i id="pbar" style="width:0"></i></div>
+   <div class="stats"><span><b id="sDone">0</b> of <span id="sTotal">12</span> stages done</span><span><b id="sQuiz">0</b> answers right</span><span><b id="sBuilt">0</b> built</span></div>
+   <div id="save">Loading your progress…</div>
+  </div>
+ </div>
+</header>
+<nav class="routewrap" aria-label="Stages"><div class="route" id="route"></div></nav>
+<main class="band">
+ <div class="wrap">
+  <section>
+   <div class="kick" id="kick"></div>
+   <h2 id="title">Loading…</h2>
+   <p id="sub"></p>
+   <div class="tabs" role="tablist">
+    <button class="tab" role="tab" id="t-learn" data-t="learn">1. Learn</button>
+    <button class="tab" role="tab" id="t-quiz" data-t="quiz">2. Check yourself</button>
+    <button class="tab" role="tab" id="t-build" data-t="build">3. Build it</button>
+   </div>
+   <div id="pane"></div>
+  </section>
+  <aside>
+   <h2>Your knowledge</h2>
+   <p>A stage is done when you have read it, got every quiz answer right, and passed every test.</p>
+   <table>
+    <thead><tr><th>Stage</th><th class="c">Read</th><th class="c">Quiz</th><th class="c">Built</th></tr></thead>
+    <tbody id="tbl"></tbody>
+   </table>
+   <div class="next" id="next"></div>
+  </aside>
+ </div>
+</main>
+<footer class="band"><div class="wrap">Your code runs only in your browser, in a sandbox that stops it after 3 seconds.</div></footer>
+<noscript><p class="band">This course needs JavaScript turned on.</p></noscript>
+</body>
+</html>
