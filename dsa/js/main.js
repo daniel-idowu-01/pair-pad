@@ -254,6 +254,22 @@ document.addEventListener('input', (e) => {
 
 addEventListener('hashchange', () => { fromHash(); tab = 'learn'; render(); });
 
+// ---- Theme: same choice and storage key as pair-pad.xyz (src/lib/theme.ts) --
+
+const THEME_KEY = 'pair-pad-theme';
+function showTheme() {
+  const light = document.documentElement.dataset.theme === 'light';
+  $('theme').textContent = light ? 'dark mode' : 'light mode';
+  $('theme').setAttribute('aria-pressed', light);
+}
+$('theme').addEventListener('click', () => {
+  const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem(THEME_KEY, next); } catch { /* still switches for this visit */ }
+  showTheme();
+});
+showTheme();
+
 // ---- Start ----------------------------------------------------------------
 
 (async () => {
