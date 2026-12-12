@@ -7,3 +7,12 @@ pair-pad.xyz {
 		reverse_proxy localhost:3000
 	}
 }
+
+# DSA practice path: static files from dsa/, updated by the same git pull.
+dsa.pair-pad.xyz {
+	root * /opt/pair-pad/dsa
+	encode gzip
+	header /js/* Cache-Control "no-cache"
+	header /css/* Cache-Control "no-cache"
+	file_server
+}
