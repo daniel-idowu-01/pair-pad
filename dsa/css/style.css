@@ -38,7 +38,7 @@ main .wrap{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:40px;align
 .kick{color:var(--accent);font-weight:600;font-size:15px}
 #title{font-size:clamp(28px,4vw,42px);margin:4px 0 6px}
 #sub{color:var(--soft);margin:0 0 18px;font-size:17px}
-.tabs{display:flex;gap:6px;border-bottom:2px solid var(--line);margin-bottom:22px;overflow-x:auto}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;border-bottom:2px solid var(--line);margin-bottom:22px}
 .tab{flex:none;background:none;border:0;border-bottom:4px solid transparent;margin-bottom:-2px;padding:10px 14px;font:600 16px "Space Grotesk",Arial,sans-serif;color:var(--soft);cursor:pointer;min-height:44px}
 .tab[aria-selected=true]{color:var(--ink);border-color:var(--accent)}
 .tab small{font-weight:700;color:var(--accent);margin-left:6px}
