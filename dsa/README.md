@@ -17,7 +17,7 @@ dsa/
   js/stages/NN-*.js     one file per stage: lesson, quiz, coding task
 ```
 
-Each stage has its own address, for example `https://dsa.pair-pad.xyz/#binary-search`.
+Each stage has its own address, for example `https://dsa.pair-pad.xyz/#binary-search` for the lesson and quiz, and `https://dsa.pair-pad.xyz/#binary-search/build` for Build mode (task on the left, editor and test results on the right).
 
 ## Run it locally
 

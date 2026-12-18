@@ -14,7 +14,7 @@
 <body>
 <header class="band">
  <div class="wrap">
-  <div class="top"><button class="theme" id="theme" aria-pressed="false">light mode</button></div>
+  <div class="top"><button class="theme" data-theme-toggle aria-pressed="false">light mode</button></div>
   <div>
    <h1>DSA practice path</h1>
    <p>Twelve stages that follow <i>Grokking Algorithms</i>. In each one you read a short lesson, check yourself with a quiz, then build the idea in JavaScript and run the tests right here.</p>
@@ -34,12 +34,15 @@
    <div class="kick" id="kick"></div>
    <h2 id="title">Loading…</h2>
    <p id="sub"></p>
-   <div class="tabs" role="tablist">
-    <button class="tab" role="tab" id="t-learn" data-t="learn">1. Learn</button>
-    <button class="tab" role="tab" id="t-quiz" data-t="quiz">2. Check yourself</button>
-    <button class="tab" role="tab" id="t-build" data-t="build">3. Build it</button>
+   <div class="tabrow">
+    <div class="tabs" role="tablist" aria-label="Lesson and quiz">
+     <button class="tab" role="tab" id="t-learn" data-t="learn" aria-controls="pane">1. Learn</button>
+     <button class="tab" role="tab" id="t-quiz" data-t="quiz" aria-controls="pane">2. Check yourself</button>
+    </div>
+    <!-- Building has its own screen (#stage-id/build), so this is a link-like button, not a tab. -->
+    <button class="tab tab-go" id="t-build" data-go="build">3. Build it →</button>
    </div>
-   <div id="pane"></div>
+   <div id="pane" role="tabpanel" tabindex="0"></div>
   </section>
   <aside>
    <h2>Your knowledge</h2>
@@ -53,6 +56,36 @@
  </div>
 </main>
 <footer class="band"><div class="wrap">Your code runs only in your browser, in a sandbox that stops it after 3 seconds.</div></footer>
+<!-- Build mode: task on the left, editor and test results on the right. Shown instead of the page above. -->
+<div class="bm" id="build" hidden>
+ <div class="bm-bar">
+  <button class="bm-back" id="bmBack">← Lesson</button>
+  <select class="bm-stage" id="bmStage" aria-label="Stage"></select>
+  <div class="bm-dots" id="bmDots" aria-hidden="true"></div>
+  <span class="bm-grow"></span>
+  <button class="bm-theme" data-theme-toggle aria-pressed="false">light mode</button>
+ </div>
+ <div class="bm-split">
+  <section class="bm-left" aria-label="Task">
+   <div class="bm-tabs" role="tablist" aria-label="Task and lesson">
+    <button role="tab" id="bt-task" data-bt="task" aria-controls="bp-task">Task</button>
+    <button role="tab" id="bt-lesson" data-bt="lesson" aria-controls="bp-lesson">Lesson</button>
+   </div>
+   <div class="bm-scroll" id="bmScroll">
+    <div role="tabpanel" id="bp-task" aria-labelledby="bt-task"></div>
+    <div role="tabpanel" id="bp-lesson" aria-labelledby="bt-lesson" class="learn" hidden></div>
+   </div>
+  </section>
+  <section class="bm-right" aria-label="Your code">
+   <textarea id="ed" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Your code"></textarea>
+   <div class="bm-actions">
+    <button class="btn go" id="run">Run tests <kbd id="runKey">Ctrl+↵</kbd></button>
+    <button class="btn ghost" id="reset">Start over</button>
+   </div>
+   <div class="bm-out" id="out" aria-live="polite"></div>
+  </section>
+ </div>
+</div>
 <noscript><p class="band">This course needs JavaScript turned on.</p></noscript>
 </body>
 </html>
