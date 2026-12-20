@@ -14,6 +14,7 @@ import {
   subscribeToTheme,
 } from "@/lib/theme";
 import RoomDemo, { ChatPane, CodeLines, FINAL, OutputPane, VideoTiles } from "./RoomDemo";
+import NeuralBackground from "./NeuralBackground";
 import UpgradeNotice from "./UpgradeNotice";
 import styles from "./landing.module.css";
 
@@ -139,6 +140,7 @@ export default function Home() {
 
   return (
     <div className={`${styles.page} ${displaySans.variable} ${codeMono.variable}`} data-theme={theme}>
+      <NeuralBackground theme={theme} />
       <header className={styles.header}>
         <Link className={styles.brand} href="/">
           <span className={styles.brandDot} />
