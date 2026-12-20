@@ -1,9 +1,9 @@
 "use client";
 
-import { useMemo, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from "react";
+import { useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from "react";
 import Link from "next/link";
 import { signIn } from "next-auth/react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import styles from "./sign-in.module.css";
 
 const CODE_LENGTH = 6;
@@ -16,13 +16,14 @@ type Phase =
   | { kind: "verifying"; sentTo: string }
   | { kind: "redirecting" };
 
+// Read at redirect time rather than with useSearchParams(), which would stop this page from being prerendered.
+function readCallbackUrl() {
+  const candidate = new URLSearchParams(window.location.search).get("callbackUrl");
+  return candidate?.startsWith("/") ? candidate : "/";
+}
+
 export default function SignInPage() {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const callbackUrl = useMemo(() => {
-    const candidate = searchParams.get("callbackUrl");
-    return candidate?.startsWith("/") ? candidate : "/";
-  }, [searchParams]);
   const [email, setEmail] = useState("");
   const [codeDigits, setCodeDigits] = useState<string[]>(emptyCode);
   const [phase, setPhase] = useState<Phase>({ kind: "enter-email", error: null });
@@ -131,7 +132,7 @@ export default function SignInPage() {
         return;
       }
       setPhase({ kind: "redirecting" });
-      router.replace(callbackUrl);
+      router.replace(readCallbackUrl());
       router.refresh();
     } catch {
       failWith("We could not sign you in. Try again shortly.");
