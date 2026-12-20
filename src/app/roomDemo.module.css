@@ -1,63 +1,59 @@
-/* Tokens shared by every variant: the landing page's palette, with quieter borders. */
-.tokens {
-  --bg: #0a0a0b;
-  --surface: #111113;
-  --surface-2: #18181b;
-  --line: rgba(255, 255, 255, 0.08);
-  --line-strong: rgba(255, 255, 255, 0.14);
-  --fg: #f5f5f6;
-  --muted: #a1a1aa;
-  --muted-2: #8b8b95;
-  --accent: #34d399;
-  --accent-fg: #052e22;
-  --c-tolu: #34d399;
-  --c-sam: #fbbf24;
-  --c-ada: #a78bfa;
-  --c-you: #60a5fa;
-  --syn-kw: #c084fc;
-  --syn-fn: #7dd3fc;
-  --syn-num: #fdba74;
-  --syn-str: #86efac;
-  --syn-com: #8b8b95;
-  --err: #f87171;
-  --shadow: 0 30px 80px -30px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.02);
-  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  color-scheme: dark;
-  background: var(--bg);
-  color: var(--fg);
-  font-family: var(--font-landing-sans), "Space Grotesk", system-ui, sans-serif;
-  -webkit-font-smoothing: antialiased;
+/* The landing page's room mock. Colors come from the tokens in landing.module.css. */
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
-.tokens[data-theme="light"] {
-  --bg: #fafafa;
-  --surface: #ffffff;
-  --surface-2: #f4f4f5;
-  --line: rgba(23, 32, 43, 0.09);
-  --line-strong: rgba(23, 32, 43, 0.16);
-  --fg: #17202b;
-  --muted: #52525b;
-  --muted-2: #62626b;
-  --accent: #006b4f;
-  --accent-fg: #ffffff;
-  --c-tolu: #047857;
-  --c-sam: #b45309;
-  --c-ada: #6d28d9;
-  --c-you: #1d4ed8;
-  --syn-kw: #7c3aed;
-  --syn-fn: #0369a1;
-  --syn-num: #c2410c;
-  --syn-str: #15803d;
-  --syn-com: #6b7280;
-  --err: #b91c1c;
-  --shadow: 0 30px 70px -35px rgba(23, 32, 43, 0.35), 0 0 0 1px rgba(23, 32, 43, 0.02);
-  color-scheme: light;
+/* ---------- hero demo ---------- */
+
+.demo {
+  max-width: 1128px;
+  margin: 0 auto;
+  padding: 0 24px;
 }
 
-.tokens [data-who="tolu"] { --c: var(--c-tolu); }
-.tokens [data-who="sam"] { --c: var(--c-sam); }
-.tokens [data-who="ada"] { --c: var(--c-ada); }
-.tokens [data-who="you"] { --c: var(--c-you); }
+.demo .room { height: 470px; }
+
+.demoFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 52px;
+  font-size: 13px;
+  color: var(--muted-2);
+}
+
+.replay {
+  flex: none;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: transform 160ms var(--ease-out), color 150ms ease-out;
+}
+
+.replay:active { transform: scale(0.97); }
+
+.replay:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .replay:hover { color: var(--fg); }
+}
 
 /* ---------- room frame ---------- */
 
@@ -76,11 +72,11 @@
   display: flex;
   align-items: center;
   gap: 10px;
+  flex: none;
   height: 46px;
   padding: 0 12px 0 14px;
   border-bottom: 1px solid var(--line);
   font-size: 13px;
-  flex: none;
 }
 
 .roomName {
@@ -89,7 +85,6 @@
   gap: 8px;
   font-family: var(--font-landing-mono), monospace;
   font-size: 12.5px;
-  color: var(--fg);
 }
 
 .liveDot {
@@ -121,10 +116,7 @@
   transform: translateY(-2px) rotate(45deg);
 }
 
-.people {
-  display: inline-flex;
-  margin-left: 2px;
-}
+.people { display: inline-flex; margin-left: 2px; }
 
 .avatar {
   display: grid;
@@ -132,31 +124,27 @@
   width: 24px;
   height: 24px;
   margin-left: -5px;
-  border-radius: 50%;
   border: 2px solid var(--surface);
+  border-radius: 50%;
   background: var(--c);
-  color: #0a0a0b;
+  color: var(--on-cursor);
   font-size: 11px;
   font-weight: 700;
 }
 
-.tokens[data-theme="light"] .avatar { color: #fff; }
-
-.people .avatar:first-child { margin-left: 0; }
+.avatar:first-child { margin-left: 0; }
 
 .spacer { flex: 1; }
 
 .run {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
   height: 28px;
   padding: 0 12px;
-  border: 0;
   border-radius: 7px;
   background: var(--accent);
   color: var(--accent-fg);
-  font: 600 13px var(--font-landing-sans), system-ui, sans-serif;
+  font-weight: 600;
   white-space: nowrap;
   transition: transform 160ms var(--ease-out);
 }
@@ -202,10 +190,7 @@
   user-select: none;
 }
 
-.code {
-  white-space: pre;
-  color: var(--fg);
-}
+.code { white-space: pre; }
 
 .synKw { color: var(--syn-kw); }
 .synFn { color: var(--syn-fn); }
@@ -240,13 +225,10 @@
   padding: 1px 6px 2px;
   border-radius: 4px 4px 4px 0;
   background: var(--c);
-  color: #0a0a0b;
+  color: var(--on-cursor);
   font: 600 10.5px/14px var(--font-landing-sans), system-ui, sans-serif;
   white-space: nowrap;
-  pointer-events: none;
 }
-
-.tokens[data-theme="light"] .flag { color: #fff; }
 
 .output {
   border-top: 1px solid var(--line);
@@ -272,21 +254,16 @@
 }
 
 .ok { color: var(--accent); }
-.bad { color: var(--err); }
 
 .outBody {
   min-height: 74px;
-  max-height: 160px;
   margin: 0;
   padding: 10px 14px 14px;
-  overflow: auto;
   font: 13px/20px var(--font-landing-mono), ui-monospace, monospace;
   white-space: pre-wrap;
-  color: var(--fg);
 }
 
 .placeholder { color: var(--muted-2); }
-.stderr { color: var(--err); }
 
 .chat {
   display: flex;
@@ -307,7 +284,7 @@
   color: var(--muted);
 }
 
-.chatCount { color: var(--muted-2); font-weight: 400; }
+.chatCount { font-weight: 400; color: var(--muted-2); }
 
 .msgs {
   display: flex;
@@ -335,7 +312,6 @@
 .msgText {
   font-size: 13.5px;
   line-height: 1.45;
-  color: var(--fg);
 }
 
 @keyframes msgIn {
@@ -369,9 +345,9 @@
   display: grid;
   place-items: center;
   aspect-ratio: 4 / 3;
+  border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface-2);
-  border: 1px solid var(--line);
 }
 
 .tileFace {
@@ -381,11 +357,9 @@
   height: 38px;
   border-radius: 50%;
   background: var(--c);
-  color: #0a0a0b;
+  color: var(--on-cursor);
   font-weight: 700;
 }
-
-.tokens[data-theme="light"] .tileFace { color: #fff; }
 
 .tileName {
   position: absolute;
@@ -397,14 +371,15 @@
 
 @media (prefers-reduced-motion: reduce) {
   .msg { animation: none; }
-  .run { transition: none; }
+  .run, .replay { transition: none; }
 }
 
 @media (max-width: 820px) {
+  .demo .room { height: auto; }
   .body { grid-template-columns: minmax(0, 1fr); }
   .main { border-right: 0; }
   .chat { border-top: 1px solid var(--line); }
-  .chat .msgs { max-height: 180px; }
+  .msgs { max-height: 180px; }
   .pill { display: none; }
 }
 

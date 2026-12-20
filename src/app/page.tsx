@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useState, useSyncExternalStore } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Space_Grotesk, JetBrains_Mono } from "next/font/google";
 import { signOut, useSession } from "next-auth/react";
@@ -12,7 +13,7 @@ import {
   saveTheme,
   subscribeToTheme,
 } from "@/lib/theme";
-import Reveal from "./Reveal";
+import RoomDemo, { ChatPane, CodeLines, FINAL, OutputPane, VideoTiles } from "./RoomDemo";
 import UpgradeNotice from "./UpgradeNotice";
 import styles from "./landing.module.css";
 
@@ -21,88 +22,78 @@ const displaySans = Space_Grotesk({
   variable: "--font-landing-sans",
 });
 
-const terminalMono = JetBrains_Mono({
+const codeMono = JetBrains_Mono({
   subsets: ["latin"],
   variable: "--font-landing-mono",
 });
 
-const SURFACE = ["editor", "execution", "presence", "chat", "video", "history"];
-
-const SIGNALS = [
-  "yjs.synced",
-  "monaco.mounted",
-  "docker.sandboxed",
-  "ws.connected",
-  "mongo.persisted",
-  "awareness.live",
-  "chat.enabled",
-  "webrtc.mesh",
-];
-
-const STEPS_AFTER = [
+const FEATURES = [
   {
-    title: "Create or join a room",
-    body: "A link is the only invite you need - no account, no install.",
+    title: "Everyone's cursor, with a name on it",
+    body: "You see exactly where your partner is typing, as they type it. No screen share lag, no “which line?”.",
+    art: (
+      <CodeLines
+        lines={FINAL.lines.slice(2, 7)}
+        start={2}
+        carets={FINAL.carets
+          .filter((c) => c.who === "sam")
+          .concat({ who: "tolu", name: "Tolu", line: 3, col: 12 })}
+      />
+    ),
   },
   {
-    title: "Code and run together",
-    body: "Edits, cursors, and execution output sync instantly through one shared session.",
+    title: "Run it once. Everyone sees the result.",
+    body: "Press Run and the code executes in an isolated sandbox. The output, the exit code and who ran it show up for the whole room.",
+    art: (
+      <>
+        <CodeLines lines={FINAL.lines.slice(-1)} start={FINAL.lines.length - 1} />
+        <OutputPane out={FINAL.out} />
+      </>
+    ),
   },
   {
-    title: "Talk it through",
-    body: "Drop into chat or a video call without ever leaving the room.",
-  },
-];
-
-const STEPS_START = [
-  {
-    title: "Open a link or make one",
-    body: "Landing here is the only step - a room exists the moment you create it.",
-  },
-  {
-    title: "Choose how you show up",
-    body: "Pick a display name on the spot, or sign in with email for a persistent identity.",
-  },
-  {
-    title: "Start pairing",
-    body: "Type, run code, chat, or hop on a call - together, in real time.",
+    title: "Talk it through without leaving",
+    body: "Chat and video live in the same room as the code, so the conversation stays next to the thing you're talking about.",
+    art: (
+      <>
+        <VideoTiles />
+        <ChatPane msgs={FINAL.msgs.slice(2)} />
+      </>
+    ),
   },
 ];
 
-const PLANS = [
-  {
-    id: "free",
-    name: "Free",
-    price: "₦0",
-    period: null,
-    tagline: "Everything you need to pair right now.",
-    features: [
-      "Anonymous rooms, no signup",
-      "Live JavaScript & Python execution",
-      "In-room chat and video calls",
-      "Up to 5 collaborators per room",
-      "Rooms reset after everyone leaves",
-    ],
-    cta: "start free",
-    note: null as string | null,
-  },
-  {
-    id: "pro",
-    name: "Pro",
-    price: "₦15,000",
-    period: "/mo",
-    tagline: "For bigger rooms and the ones you want back.",
-    features: [
-      "Everything in Free",
-      "Live TypeScript, Java, C#, C++, C, Go, Rust, Ruby & PHP execution",
-      "Unlimited collaborators per room",
-      "View-only spectator links",
-      `Unlimited saved rooms - "My rooms" history never expires`,
-    ],
-    cta: "upgrade to pro",
-    note: null as string | null,
-  },
-] as const;
+const FREE_FEATURES = [
+  "Rooms with no signup",
+  "JavaScript and Python run live",
+  "Chat and video in the room",
+  "Up to 5 people per room",
+  "Rooms reset when everyone leaves",
+];
+
+const PRO_FEATURES = [
+  "Everything in Free",
+  "TypeScript, Java, C#, C++, C, Go, Rust, Ruby and PHP run live",
+  "No limit on people per room",
+  "View-only links for spectators",
+  "Rooms stay in “My rooms” for good",
+];
+
+const FREE_RUNNABLE = DISPLAY_LANGUAGES.filter((l) => isExecutable(l.id) && !isProLanguage(l.id)).length;
+const NUMBER_WORDS = ["None", "One", "Two", "Three", "Four"];
+
+function ThemeIcon({ theme }: { theme: "dark" | "light" }) {
+  return theme === "dark" ? (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+    </svg>
+  ) : (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+      <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
+    </svg>
+  );
+}
 
 export default function Home() {
   const router = useRouter();
@@ -114,8 +105,7 @@ export default function Home() {
   const [checkingOut, setCheckingOut] = useState(false);
 
   function toggleTheme() {
-    const nextTheme = theme === "dark" ? "light" : "dark";
-    saveTheme(nextTheme);
+    saveTheme(theme === "dark" ? "light" : "dark");
   }
 
   function handleNewRoom() {
@@ -148,46 +138,37 @@ export default function Home() {
   }
 
   return (
-    <div
-      className={`${styles.page} ${displaySans.variable} ${terminalMono.variable}`}
-      data-theme={theme}
-    >
-      <div className={styles.bgGrid} aria-hidden />
-      <div className={styles.bgGlow} aria-hidden />
-
+    <div className={`${styles.page} ${displaySans.variable} ${codeMono.variable}`} data-theme={theme}>
       <header className={styles.header}>
-        <div className={styles.brand}>
-          <span className={styles.logoMark}>{"</>"}</span>
-          <span className={styles.brandName}>pair pad</span>
-        </div>
-        <nav className={styles.headerNav}>
-          <span className={styles.statusDot} />
-          <span className={styles.statusText}>live</span>
-          <span className={styles.navSep}>::</span>
+        <Link className={styles.brand} href="/">
+          <span className={styles.brandDot} />
+          pair pad
+        </Link>
+        <nav className={styles.nav}>
+          <a className={styles.navLink} href="#pricing">
+            Pricing
+          </a>
+          {signedIn && (
+            <a className={styles.navLink} href="/rooms">
+              My rooms
+            </a>
+          )}
           <button
-            className={styles.themeToggle}
             type="button"
+            className={styles.iconButton}
             onClick={toggleTheme}
             aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
-            aria-pressed={theme === "light"}
           >
-            {theme === "dark" ? "light mode" : "dark mode"}
+            <ThemeIcon theme={theme} />
           </button>
-          <span className={styles.navSep}>::</span>
           {signedIn ? (
-            <>
-              <a className={styles.navLink} href="/rooms">
-                my rooms
-              </a>
-              <span className={styles.navSep}>::</span>
-              <button className={styles.navLinkButton} onClick={() => signOut()}>
-                sign out
-              </button>
-            </>
+            <button type="button" className={styles.navLink} onClick={() => signOut()}>
+              Sign out
+            </button>
           ) : (
             sessionStatus !== "loading" && (
-              <button className={styles.navLinkButton} onClick={() => router.push("/sign-in")}>
-                sign in
+              <button type="button" className={styles.navLink} onClick={() => router.push("/sign-in")}>
+                Sign in
               </button>
             )
           )}
@@ -198,245 +179,127 @@ export default function Home() {
         <UpgradeNotice />
       </Suspense>
 
-      <section className={styles.hero}>
-        <div className={styles.heroCopy}>
+      <main>
+        <section className={styles.hero}>
           <h1 className={styles.heroTitle}>
-            <span className={styles.heroTitleMuted}>Code together</span>
-            <span>and run it</span>
-            <span>live, in a</span>
-            <span>real sandbox.</span>
+            Write code together,
+            <br />
+            then run it.
           </h1>
           <p className={styles.heroSubtitle}>
-            Pair pad is a real-time collaborative editor: shared cursors, live sandboxed code
-            execution, in-room chat and video - all inside a room anyone can join with a link.
-            No account required.
+            Open a room, send the link, and edit the same file with live cursors. Run it in a sandbox and everyone
+            sees the output. No account needed.
           </p>
           <div className={styles.heroActions}>
-            <button className={styles.primaryButton} onClick={handleNewRoom}>
-              new room <span aria-hidden>→</span>
+            <button type="button" className={styles.primaryButton} onClick={handleNewRoom}>
+              Start a room
             </button>
-          </div>
-        </div>
-
-        <div className={styles.heroPanelWrap}>
-          <Reveal className={styles.heroPanel} delay={80}>
-            <div className={styles.panelHeader}>
-              <span className={styles.panelLabel}>start a session</span>
-              <span className={styles.readyBadge}>
-                <span className={styles.readyDot} /> ready
-              </span>
-            </div>
-
-            <div className={styles.panelCommandRow}>
-              <span className={styles.prompt}>&gt;</span>
-              <span className={styles.commandText}>pairpad new-room</span>
-              <button className={styles.panelRunButton} onClick={handleNewRoom} aria-label="Create a new room">
-                →
-              </button>
-            </div>
-            <form className={styles.panelCommandRow} onSubmit={handleJoin}>
-              <span className={styles.prompt}>&gt;</span>
+            <form className={styles.joinForm} onSubmit={handleJoin}>
+              <label className={styles.srOnly} htmlFor="join-room">
+                Room code
+              </label>
               <input
-                className={styles.panelJoinInput}
-                placeholder="pairpad join <code>"
+                id="join-room"
+                placeholder="Room code"
                 value={joinId}
                 onChange={(e) => setJoinId(e.target.value)}
+                autoComplete="off"
+                spellCheck={false}
               />
-              <button
-                className={styles.panelRunButton}
-                type="submit"
-                disabled={!joinId.trim()}
-                aria-label="Join room"
-              >
-                →
+              <button type="submit" disabled={!joinId.trim()}>
+                Join
               </button>
             </form>
+          </div>
+          <p className={styles.heroNote}>Free · no signup · up to 5 people per room</p>
+        </section>
 
-            <div className={styles.panelSectionLabel}>room surface</div>
-            <div className={styles.surfaceGrid}>
-              {SURFACE.map((item) => (
-                <span key={item} className={styles.surfaceCell}>
-                  [{item}]
-                </span>
-              ))}
-              <span className={styles.surfaceCellMore}>[+ more]</span>
-            </div>
+        <RoomDemo />
 
-            <div className={styles.panelStats}>
-              <div className={styles.statRow}>
-                <span>sync_engine</span>
-                <span>yjs (crdt)</span>
+        <section className={styles.features}>
+          {FEATURES.map((feature) => (
+            <div key={feature.title} className={styles.feature}>
+              <div className={styles.featureText}>
+                <h2 className={styles.sectionTitle}>{feature.title}</h2>
+                <p className={styles.sectionBody}>{feature.body}</p>
               </div>
-              <div className={styles.statRow}>
-                <span>execution</span>
-                <span>javascript, python</span>
-              </div>
-              <div className={styles.statRow}>
-                <span>languages</span>
-                <span>{DISPLAY_LANGUAGES.length} highlighted</span>
+              <div className={styles.featureArt} aria-hidden>
+                {feature.art}
               </div>
             </div>
-          </Reveal>
-        </div>
-      </section>
+          ))}
+        </section>
 
-      <Reveal as="div" className={styles.ticker}>
-        {SIGNALS.map((signal) => (
-          <span key={signal} className={styles.tickerItem}>
-            <span className={styles.tickerBullet} />
-            {signal}
-          </span>
-        ))}
-      </Reveal>
-
-      <Reveal as="section" className={styles.afterSection}>
-        <div className={styles.afterLeft}>
-          <span className={styles.eyebrow}>after you join</span>
-          <h2 className={styles.afterTitle}>
-            <span className={styles.afterTitleMuted}>Your browser</span>
-            <span>becomes a</span>
-            <span>pair station.</span>
+        <section className={styles.langSection}>
+          <h2 className={styles.sectionTitle}>
+            Highlighting for {DISPLAY_LANGUAGES.length} languages. {NUMBER_WORDS[FREE_RUNNABLE] ?? FREE_RUNNABLE} run
+            free.
           </h2>
-          <p className={styles.afterDesc}>
-            Pair pad keeps the important parts visible: who&apos;s typing, what&apos;s running,
-            and what everyone&apos;s saying - all inside one shared room.
+          <ul className={styles.langList}>
+            {DISPLAY_LANGUAGES.map((lang) => {
+              const runs = isExecutable(lang.id);
+              const pro = isProLanguage(lang.id);
+              return (
+                <li key={lang.id} className={styles.langChip} data-runs={runs && !pro ? "" : undefined}>
+                  {lang.label}
+                  {runs && <span className={styles.langTag}>{pro ? "runs on Pro" : "runs free"}</span>}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+
+        <section className={styles.pricingSection} id="pricing">
+          <h2 className={`${styles.sectionTitle} ${styles.centered}`}>Free to pair. Pro keeps the room.</h2>
+          <p className={`${styles.sectionBody} ${styles.centered}`}>
+            Every room is free to create and join. Pro adds languages, bigger rooms and history.
           </p>
-        </div>
-        <div className={styles.stepsList}>
-          {STEPS_AFTER.map((step, i) => (
-            <div key={step.title} className={styles.stepRow}>
-              <span className={styles.stepNum}>0{i + 1}</span>
-              <div>
-                <h3 className={styles.stepTitle}>{step.title}</h3>
-                <p className={styles.stepBody}>{step.body}</p>
-              </div>
+          <div className={styles.pricingCards}>
+            <div className={styles.priceCard}>
+              <span className={styles.planName}>Free</span>
+              <span className={styles.priceAmount}>₦0</span>
+              <ul className={styles.featureList}>
+                {FREE_FEATURES.map((f) => (
+                  <li key={f}>{f}</li>
+                ))}
+              </ul>
+              <button type="button" className={styles.primaryButton} onClick={handleNewRoom}>
+                Start a room
+              </button>
             </div>
-          ))}
-        </div>
-      </Reveal>
-
-      <Reveal as="section" className={styles.langSection}>
-        <h2 className={styles.sectionTitle}>Write in anything.</h2>
-        <p className={styles.langCaption}>
-          Syntax highlighting for all {DISPLAY_LANGUAGES.length} of these - JavaScript and Python
-          also run for real, sandboxed, right in the room. TypeScript, Java, C#, C++, C, Go, Rust, Ruby and PHP run too, on Pro.
-        </p>
-        <div className={styles.langGrid}>
-          {DISPLAY_LANGUAGES.map((lang) => {
-            const executable = isExecutable(lang.id) || lang?.id == "html";
-            return (
-              <div
-                key={lang.id}
-                className={executable ? `${styles.langCell} ${styles.langCellExecutable}` : styles.langCell}
-              >
-                <span className={styles.langGlyph}>{lang.label.slice(0, 2).toUpperCase()}</span>
-                <span className={styles.langLabel}>{lang.label}</span>
-                {executable && (
-                  <span className={styles.langBadge}>
-                    {isProLanguage(lang.id)? "runs live · pro" : "runs live"}
-                  </span>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </Reveal>
-
-      <Reveal as="section" className={styles.waysSection}>
-        <div className={styles.waysHeader}>
-          <h2 className={styles.sectionTitle}>Two ways in.</h2>
-          <p className={styles.waysSubtitle}>
-            Move straight to a shared room without setting anything up first. Start anonymous, or
-            sign in to keep track of every room you&apos;ve visited.
-          </p>
-        </div>
-        <div className={styles.waysCards}>
-          <div className={styles.wayCard}>
-            <span className={styles.wayEyebrow}>no account</span>
-            <h3 className={styles.wayTitle}>Just start typing</h3>
-            <p className={styles.wayBody}>
-              Create a room, pick a name (or get a random one), and share the link. Nothing to
-              install, nothing to remember.
-            </p>
-            <ul className={styles.wayList}>
-              <li>Instant room, no signup</li>
-              <li>The link itself is the only key</li>
-              <li>Up to 5 collaborators per room</li>
-            </ul>
-          </div>
-          <div className={styles.wayCard}>
-            <span className={styles.wayEyebrow}>sign in with email</span>
-            <h3 className={styles.wayTitle}>Unlock the Pro side of a room</h3>
-            <p className={styles.wayBody}>
-              Signing in lifts the collaborator cap on any room you touch, unlocks read-only
-              spectator links, and starts keeping that room in your &quot;My rooms&quot; history.
-            </p>
-            <ul className={styles.wayList}>
-              <li>Unlimited collaborators</li>
-              <li>View-only spectator links</li>
-              <li>&quot;My rooms&quot; history dashboard</li>
-            </ul>
-          </div>
-        </div>
-        <div className={styles.waysSteps}>
-          {STEPS_START.map((step, i) => (
-            <div key={step.title} className={styles.waysStep}>
-              <span className={styles.waysStepNum}>0{i + 1}</span>
-              <h4 className={styles.waysStepTitle}>{step.title}</h4>
-              <p className={styles.waysStepBody}>{step.body}</p>
-            </div>
-          ))}
-        </div>
-      </Reveal>
-
-      <Reveal as="section" className={styles.pricingSection}>
-        <div className={styles.pricingHeader}>
-          <h2 className={styles.sectionTitle}>Free to pair. ₦15,000/mo to remember.</h2>
-          <p className={styles.pricingSubtitle}>
-            Every room is free to create and join, no matter what. Pro just keeps your history
-            around after the room empties out.
-          </p>
-        </div>
-        <div className={styles.pricingCards}>
-          {PLANS.map((plan) => (
-            <div
-              key={plan.id}
-              className={plan.id === "pro" ? `${styles.priceCard} ${styles.priceCardHighlight}` : styles.priceCard}
-            >
-              <span className={styles.wayEyebrow}>{plan.name}</span>
-              <div className={styles.priceAmount}>
-                {plan.price}
-                {plan.period && <span className={styles.pricePeriod}>{plan.period}</span>}
-              </div>
-              <p className={styles.priceTagline}>{plan.tagline}</p>
-              <ul className={styles.wayList}>
-                {plan.features.map((feature) => (
-                  <li key={feature}>{feature}</li>
+            <div className={`${styles.priceCard} ${styles.priceCardPro}`}>
+              <span className={styles.planName}>Pro</span>
+              <span className={styles.priceAmount}>
+                ₦15,000<span className={styles.pricePeriod}>/month</span>
+              </span>
+              <ul className={styles.featureList}>
+                {PRO_FEATURES.map((f) => (
+                  <li key={f}>{f}</li>
                 ))}
               </ul>
               <button
                 type="button"
-                className={plan.id === "pro" ? styles.priceButtonSecondary : styles.priceButtonPrimary}
-                onClick={plan.id === "pro" ? handleUpgrade : handleNewRoom}
-                disabled={plan.id === "pro" && (isPro || checkingOut)}
+                className={styles.secondaryButton}
+                onClick={handleUpgrade}
+                disabled={isPro || checkingOut}
               >
-                {plan.id === "pro"
-                  ? isPro
-                    ? "you're on pro"
-                    : checkingOut
-                      ? "redirecting…"
-                      : plan.cta
-                  : plan.cta}
+                {isPro ? "You're on Pro" : checkingOut ? "Redirecting…" : "Upgrade to Pro"}
               </button>
-              {plan.note && <p className={styles.priceNote}>{plan.note}</p>}
             </div>
-          ))}
-        </div>
-      </Reveal>
+          </div>
+        </section>
+
+        <section className={styles.finalSection}>
+          <h2 className={styles.finalTitle}>Your room is one click away.</h2>
+          <button type="button" className={styles.primaryButton} onClick={handleNewRoom}>
+            Start a room
+          </button>
+        </section>
+      </main>
 
       <footer className={styles.footer}>
-        <span className={styles.footerBrand}>pair pad</span>
-        <span className={styles.footerLink}>&copy; {new Date().getFullYear()} pair pad</span>
+        <span>pair pad</span>
+        <span>&copy; {new Date().getFullYear()} pair pad</span>
       </footer>
     </div>
   );

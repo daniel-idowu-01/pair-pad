@@ -39,10 +39,6 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
             gtag('config', 'G-MHM73L2FZ9');
           `}
         </Script>
-        {/* Without JS, Reveal.tsx never adds its visible class, so show that content anyway. */}
-        <noscript>
-          <style>{`.reveal { opacity: 1 !important; transform: none !important; }`}</style>
-        </noscript>
         <SessionProvider session={session}>{children}</SessionProvider>
       </body>
     </html>
