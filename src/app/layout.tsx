@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { SessionProvider } from "next-auth/react";
-import { auth } from "@/auth";
 import "./globals.css";
 import Script from 'next/script'
 
@@ -20,9 +19,8 @@ export const metadata: Metadata = {
   description: "Real-time collaborative code editor with live sandboxed execution.",
 };
 
-export default async function RootLayout({ children }: LayoutProps<"/">) {
-  const session = await auth();
 
+export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable}`}>
       <body>
@@ -39,11 +37,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
             gtag('config', 'G-MHM73L2FZ9');
           `}
         </Script>
-        {/* Without JS, Reveal.tsx never adds its visible class, so show that content anyway. */}
-        <noscript>
-          <style>{`.reveal { opacity: 1 !important; transform: none !important; }`}</style>
-        </noscript>
-        <SessionProvider session={session}>{children}</SessionProvider>
+        <SessionProvider>{children}</SessionProvider>
       </body>
     </html>
   );

@@ -1,5 +1,5 @@
-// Page logic: draws the stage route, the lesson/quiz/build tabs and the
-// progress table, and reacts to clicks. Content lives in ./stages/,
+// Page logic: draws the stage route, the lesson/quiz tabs, the progress table
+// and Build mode, and reacts to clicks. Content lives in ./stages/,
 // test running in ./runner.js and saving in ./progress.js.
 
 import STAGES from './stages/index.js';
@@ -15,7 +15,8 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const P = {}; // progress per stage id
 STAGES.forEach((s) => (P[s.id] = blankProgress(s.quiz.length)));
 let cur = 0;
-let tab = 'learn';
+let tab = 'learn';   // 'learn' or 'quiz', on the stage page
+let build = false;   // true while Build mode is shown
 
 const prog = (i) => P[STAGES[i].id];
 const quizRight = (i) => prog(i).quiz.filter((a, j) => a === STAGES[i].quiz[j].a).length;
@@ -36,7 +37,7 @@ function save(i, { soon = false } = {}) {
 }
 const setSave = (t) => ($('save').textContent = t);
 
-// ---- Rendering ------------------------------------------------------------
+// ---- Rendering: the stage page ---------------------------------------------
 
 function header() {
   let steps = 0, right = 0, built = 0, questions = 0;
@@ -77,18 +78,22 @@ function side() {
     return;
   }
   const p = parts(nx);
-  const what = !p[0] ? 'Read the lesson' : !p[1] ? 'Get every quiz answer right' : 'Pass the build tests';
-  $('next').innerHTML = `<b>Next up: stage ${nx + 1}</b>${what} for ${esc(STAGES[nx].title)}.`;
+  const [what, to] = !p[0] ? ['Read the lesson', 'learn'] : !p[1] ? ['Get every quiz answer right', 'quiz'] : ['Pass the build tests', 'build'];
+  $('next').innerHTML = `<button data-i="${nx}" data-go="${to}"><b>Next up: stage ${nx + 1}</b>${what} for ${esc(STAGES[nx].title)}. →</button>`;
 }
 
 function tabs() {
   const p = parts(cur);
   ['learn', 'quiz', 'build'].forEach((t, j) => {
     const b = $('t-' + t);
-    b.setAttribute('aria-selected', t === tab);
+    if (t !== 'build') {
+      b.setAttribute('aria-selected', t === tab);
+      b.tabIndex = t === tab ? 0 : -1;
+    }
     b.querySelector('small')?.remove();
     if (p[j]) b.insertAdjacentHTML('beforeend', '<small>✓</small>');
   });
+  $('pane').setAttribute('aria-labelledby', 't-' + tab);
 }
 
 function learnPane(s, p) {
@@ -107,52 +112,88 @@ function quizPane(s, p) {
     return `<div class="q"><h3>${j + 1}. ${esc(q.q)}</h3>${opts}${why}</div>`;
   }).join('');
   const retry = p.quiz.some((a) => a !== null) ? '<button class="btn ghost" id="retry">Try the quiz again</button>' : '';
-  const onward = quizRight(cur) === s.quiz.length ? '<button class="btn go" id="toBuild">Go build it</button>' : '';
+  const onward = quizRight(cur) === s.quiz.length ? '<button class="btn go" data-go="build">Go build it →</button>' : '';
   return `${qs}<div class="btns">${retry}${onward}</div>`;
-}
-
-function buildPane(s, p) {
-  const t = s.task;
-  return `<div class="task"><p>${t.prompt}</p><p class="note">Keep the function name <code>${esc(t.fn)}</code>. ${t.noLoops ? 'Loops are not allowed in this one. ' : ''}You can use <code>console.log</code>; its output shows below the results. Press Ctrl+Enter to run.</p></div>
-<textarea id="ed" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Your code"></textarea>
-<div class="btns"><button class="btn go" id="run">Run tests</button><button class="btn ghost" id="reset">Start over</button></div>
-<details><summary>Show a hint</summary><p>${esc(t.hint)}</p></details>
-<details><summary>Show a solution</summary><p class="note">Try on your own first. Reading a solution after a real attempt teaches the most.</p><pre>${esc(t.solution)}</pre><button class="btn ghost" id="useSol">Put this in the editor</button></details>
-<div id="out">${p.passed ? '<p class="sum">✓ You passed this one. Run it again any time.</p>' : ''}</div>`;
 }
 
 function pane() {
   const s = STAGES[cur], p = prog(cur);
-  const html = { learn: learnPane, quiz: quizPane, build: buildPane }[tab](s, p);
-  $('pane').innerHTML = html;
-  if (tab === 'build') $('ed').value = p.code ?? s.task.starter;
+  $('pane').innerHTML = (tab === 'quiz' ? quizPane : learnPane)(s, p);
 }
+
+// ---- Rendering: Build mode ------------------------------------------------
+
+function buildBar() {
+  $('bmStage').innerHTML = STAGES.map((s, i) => `<option value="${i}" ${i === cur ? 'selected' : ''}>Stage ${i + 1}: ${esc(s.title)}</option>`).join('');
+  $('bmDots').innerHTML = STAGES.map((_, i) => `<i class="${isDone(i) ? 'done' : parts(i).some(Boolean) ? 'part' : ''} ${i === cur ? 'on' : ''}"></i>`).join('');
+}
+
+function buildTab(which) {
+  ['task', 'lesson'].forEach((t) => {
+    const on = t === which;
+    $('bt-' + t).setAttribute('aria-selected', on);
+    $('bt-' + t).tabIndex = on ? 0 : -1;
+    $('bp-' + t).hidden = !on;
+  });
+  $('bmScroll').scrollTop = 0;
+}
+
+function buildView() {
+  const s = STAGES[cur], p = prog(cur), t = s.task;
+  buildBar();
+  $('bp-task').innerHTML = `<div class="kick">Stage ${cur + 1} of ${N} · Build it</div>
+<h2 class="bm-title">${esc(s.title)}</h2>
+<p class="bm-prompt">${t.prompt}</p>
+<p class="note">Keep the function name <code>${esc(t.fn)}</code>. ${t.noLoops ? 'Loops are not allowed in this one. ' : ''}You can use <code>console.log</code>; its output shows with the results.</p>
+<details><summary>Show a hint</summary><p>${esc(t.hint)}</p></details>
+<details><summary>Show a solution</summary><p class="note">Try on your own first. Reading a solution after a real attempt teaches the most.</p><pre>${esc(t.solution)}</pre><button class="btn ghost" id="useSol">Put this in the editor</button></details>`;
+  $('bp-lesson').innerHTML = s.learn;
+  buildTab('task');
+  $('ed').value = p.code ?? t.starter;
+  show(p.passed ? '<p class="sum ok">✓ You passed this one. Run it again any time.</p>' : '<p class="note">Run the tests to see how your function does.</p>');
+}
+
+// ---- Rendering: everything ------------------------------------------------
 
 function render() {
   const s = STAGES[cur];
+  document.title = `${build ? 'Build: ' : ''}${s.title} · DSA practice path`;
+  for (const el of document.querySelectorAll('body > header, body > nav, body > main, body > footer')) el.hidden = build;
+  $('build').hidden = !build;
+  if (build) { buildView(); scrollTo(0, 0); return; }
   $('kick').textContent = `Stage ${cur + 1} of ${N} · Chapter ${s.ch}`;
   $('title').textContent = s.title;
   $('sub').textContent = s.sub;
-  document.title = `${s.title} · DSA practice path`;
   header(); route(); side(); tabs(); pane();
   document.querySelector('.stop.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
-const refreshProgress = () => { header(); route(); side(); tabs(); };
+const refreshProgress = () => { header(); route(); side(); tabs(); buildBar(); };
 
-// ---- Navigation: each stage has its own address, e.g. /#binary-search ------
+// ---- Navigation: each stage has its own address --------------------------
+// /#binary-search is the lesson and quiz, /#binary-search/build is Build mode.
+
+const hashFor = (i, b) => '#' + STAGES[i].id + (b ? '/build' : '');
 
 function go(i, t = 'learn') {
+  const toBuild = t === 'build';
+  const modeChanged = toBuild !== build;
   cur = i;
-  tab = t;
-  if (location.hash !== '#' + STAGES[i].id) history.replaceState(null, '', '#' + STAGES[i].id);
+  build = toBuild;
+  if (!toBuild) tab = t;
+  const h = hashFor(i, toBuild);
+  // Entering or leaving Build mode adds a history entry, so Back returns to where you were.
+  if (location.hash !== h) history[modeChanged ? 'pushState' : 'replaceState'](null, '', h);
   render();
 }
 
 function fromHash() {
-  const i = STAGES.findIndex((s) => '#' + s.id === location.hash);
+  const [id, mode] = location.hash.slice(1).split('/');
+  const i = STAGES.findIndex((s) => s.id === id);
   const next = STAGES.findIndex((_, j) => !isDone(j));
   cur = i >= 0 ? i : next >= 0 ? next : 0;
+  build = i >= 0 && mode === 'build';
+  tab = 'learn';
 }
 
 // ---- Running code ---------------------------------------------------------
@@ -169,7 +210,7 @@ async function run() {
 
   show('<p class="note">Running…</p>');
   const r = await runTests(s.task, code);
-  if (i !== cur || tab !== 'build') return; // the learner moved on
+  if (i !== cur || !build) return; // the learner moved on
 
   const logs = r.logs.length ? `<details open><summary>console.log output</summary><pre class="logs">${esc(r.logs.join('\n'))}</pre></details>` : '';
   if (r.error) { show(fail(r.error) + logs); save(i); return; }
@@ -179,9 +220,11 @@ async function run() {
   const wasPassed = p.passed;
   if (all) p.passed = true;
   const summary = all ? `✓ All ${ok} tests passed. Stage built!` : `${ok} of ${r.results.length} tests passed. Keep going.`;
-  show(`<p class="sum">${summary}</p>` + r.results.map((x) =>
+  show(`<p class="sum ${all ? 'ok' : ''}">${summary}</p>` + r.results.map((x) =>
     `<div class="res ${x.ok ? 'ok' : 'no'}"><span class="m">${x.ok ? '✓' : '✗'}</span><div>${esc(x.l)}${x.ok ? '' : `<code>got ${esc(x.got)} · expected ${esc(x.want)}</code>`}</div></div>`
   ).join('') + logs);
+  $('out').scrollTop = 0;
+  $('out').scrollIntoView({ block: 'nearest' }); // on narrow screens the results sit below the editor
   save(i);
   if (all && !wasPassed) refreshProgress();
 }
@@ -193,8 +236,10 @@ document.addEventListener('click', (e) => {
   if (!b) return;
   const s = STAGES[cur], p = prog(cur);
 
-  if (b.dataset.i !== undefined) return go(+b.dataset.i);
+  if (b.dataset.i !== undefined) return go(+b.dataset.i, b.dataset.go);
+  if (b.dataset.go) return go(cur, b.dataset.go);
   if (b.dataset.t) { tab = b.dataset.t; tabs(); pane(); return; }
+  if (b.dataset.bt) return buildTab(b.dataset.bt);
 
   switch (b.id) {
     case 'markRead':
@@ -206,14 +251,14 @@ document.addEventListener('click', (e) => {
       p.quiz = Array(s.quiz.length).fill(null);
       save(cur); render();
       return;
-    case 'toBuild':
-      tab = 'build'; tabs(); pane();
+    case 'bmBack':
+      go(cur, 'learn');
       return;
     case 'run':
       run();
       return;
     case 'reset':
-      $('ed').value = s.task.starter; p.code = null; save(cur); show('');
+      $('ed').value = s.task.starter; p.code = null; save(cur); show(''); $('ed').focus();
       return;
     case 'useSol':
       $('ed').value = s.task.solution; p.code = s.task.solution; save(cur); $('ed').focus();
@@ -229,11 +274,14 @@ document.addEventListener('click', (e) => {
   }
 });
 
+$('bmStage').addEventListener('change', (e) => go(+e.target.value, 'build'));
+
 document.addEventListener('keydown', (e) => {
   const t = e.target;
   if (t.id === 'ed' && e.key === 'Tab' && !e.shiftKey) {
     e.preventDefault();
     t.setRangeText('  ', t.selectionStart, t.selectionEnd, 'end');
+    t.dispatchEvent(new Event('input', { bubbles: true }));
   }
   if (t.id === 'ed' && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
     e.preventDefault();
@@ -244,6 +292,16 @@ document.addEventListener('keydown', (e) => {
     go(Math.max(0, Math.min(N - 1, cur + (e.key === 'ArrowRight' ? 1 : -1))));
     document.querySelector('.stop.on')?.focus();
   }
+  // Tab lists (WAI-ARIA tabs pattern): arrows, Home and End move to a tab and open it.
+  const list = t.closest?.('[role=tablist]');
+  if (list && t.getAttribute('role') === 'tab') {
+    const all = [...list.querySelectorAll('[role=tab]')], k = all.indexOf(t);
+    const to = { ArrowRight: (k + 1) % all.length, ArrowLeft: (k - 1 + all.length) % all.length, Home: 0, End: all.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    all[to].click();
+    all[to].focus();
+  }
 });
 
 document.addEventListener('input', (e) => {
@@ -252,23 +310,28 @@ document.addEventListener('input', (e) => {
   save(cur, { soon: true });
 });
 
-addEventListener('hashchange', () => { fromHash(); tab = 'learn'; render(); });
+addEventListener('hashchange', () => { fromHash(); render(); });
+addEventListener('popstate', () => { fromHash(); render(); });
 
 // ---- Theme: same choice and storage key as pair-pad.xyz (src/lib/theme.ts) --
 
 const THEME_KEY = 'pair-pad-theme';
 function showTheme() {
   const light = document.documentElement.dataset.theme === 'light';
-  $('theme').textContent = light ? 'dark mode' : 'light mode';
-  $('theme').setAttribute('aria-pressed', light);
+  for (const b of document.querySelectorAll('[data-theme-toggle]')) {
+    b.textContent = light ? 'dark mode' : 'light mode';
+    b.setAttribute('aria-pressed', light);
+  }
 }
-$('theme').addEventListener('click', () => {
+for (const b of document.querySelectorAll('[data-theme-toggle]')) b.addEventListener('click', () => {
   const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
   document.documentElement.dataset.theme = next;
   try { localStorage.setItem(THEME_KEY, next); } catch { /* still switches for this visit */ }
   showTheme();
 });
 showTheme();
+
+$('runKey').textContent = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘↵' : 'Ctrl+↵';
 
 // ---- Start ----------------------------------------------------------------
 
