@@ -12,10 +12,9 @@ const SIGNAL_SPEED = 220; // px per second
 const SIGNAL_EVERY_MS = 420;
 const MAX_HOPS = 4;
 
-// Per theme: how strong the lines, nodes and signals read against the page.
 const STRENGTH = {
-  dark: { line: 0.32, node: 0.75, signal: 1 },
-  light: { line: 0.22, node: 0.55, signal: 0.9 },
+  dark: { line: 0.32, node: 0.75, nodeScale: 1, signal: 1, halo: 0.25, haloRing: 0, core: 1.8, flash: 0.5 },
+  light: { line: 0.5, node: 0.9, nodeScale: 1.3, signal: 1, halo: 0.16, haloRing: 0.55, core: 2.4, flash: 0.4 },
 };
 
 export default function NeuralBackground({ theme }: { theme: "dark" | "light" }) {
@@ -143,13 +142,13 @@ export default function NeuralBackground({ theme }: { theme: "dark" | "light" })
         ctx!.globalAlpha = strength.node;
         ctx!.fillStyle = lineColor;
         ctx!.beginPath();
-        ctx!.arc(n.x, n.y, n.r, 0, Math.PI * 2);
+        ctx!.arc(n.x, n.y, n.r * strength.nodeScale, 0, Math.PI * 2);
         ctx!.fill();
         if (n.flash > 0) {
-          ctx!.globalAlpha = n.flash * strength.signal * 0.5;
+          ctx!.globalAlpha = n.flash * strength.signal * strength.flash;
           ctx!.fillStyle = signalColor;
           ctx!.beginPath();
-          ctx!.arc(n.x, n.y, n.r + 4 * n.flash, 0, Math.PI * 2);
+          ctx!.arc(n.x, n.y, n.r * strength.nodeScale + 4 * n.flash, 0, Math.PI * 2);
           ctx!.fill();
         }
       }
@@ -160,13 +159,18 @@ export default function NeuralBackground({ theme }: { theme: "dark" | "light" })
         const b = nodes[s.to];
         const x = a.x + (b.x - a.x) * s.t;
         const y = a.y + (b.y - a.y) * s.t;
-        ctx!.globalAlpha = strength.signal * 0.25;
+        ctx!.globalAlpha = strength.signal * strength.halo;
         ctx!.beginPath();
         ctx!.arc(x, y, 5, 0, Math.PI * 2);
         ctx!.fill();
+        if (strength.haloRing > 0) {
+          ctx!.globalAlpha = strength.haloRing;
+          ctx!.strokeStyle = signalColor;
+          ctx!.stroke();
+        }
         ctx!.globalAlpha = strength.signal;
         ctx!.beginPath();
-        ctx!.arc(x, y, 1.8, 0, Math.PI * 2);
+        ctx!.arc(x, y, strength.core, 0, Math.PI * 2);
         ctx!.fill();
       }
       ctx!.globalAlpha = 1;
