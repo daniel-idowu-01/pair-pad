@@ -15,6 +15,7 @@ import {
 } from "@/lib/theme";
 import RoomDemo, { ChatPane, CodeLines, FINAL, OutputPane, VideoTiles } from "./RoomDemo";
 import NeuralBackground from "./NeuralBackground";
+import Logo from "./Logo";
 import UpgradeNotice from "./UpgradeNotice";
 import styles from "./landing.module.css";
 
@@ -143,8 +144,7 @@ export default function Home() {
       <NeuralBackground theme={theme} />
       <header className={styles.header}>
         <Link className={styles.brand} href="/">
-          <span className={styles.brandDot} />
-          pair pad
+          <Logo className={styles.brandLogo} />
         </Link>
         <nav className={styles.nav}>
           <a className={styles.navLink} href="#pricing">
@@ -300,7 +300,7 @@ export default function Home() {
       </main>
 
       <footer className={styles.footer}>
-        <span>pair pad</span>
+        <Logo className={styles.footerLogo} />
         <span>&copy; {new Date().getFullYear()} pair pad</span>
       </footer>
     </div>

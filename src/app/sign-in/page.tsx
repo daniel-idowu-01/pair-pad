@@ -4,6 +4,7 @@ import { useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEve
 import Link from "next/link";
 import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
+import Logo from "../Logo";
 import styles from "./sign-in.module.css";
 
 const CODE_LENGTH = 6;
@@ -160,7 +161,9 @@ export default function SignInPage() {
   return (
     <main className={styles.page}>
       <section className={styles.card} aria-labelledby="sign-in-title">
-        <Link className={styles.brand} href="/">pair pad</Link>
+        <Link className={styles.brand} href="/">
+          <Logo className={styles.brandLogo} />
+        </Link>
         <h1 id="sign-in-title">Sign in with email</h1>
         <p className={styles.subtitle}>No password. We&apos;ll send a one-time code to your inbox.</p>
 

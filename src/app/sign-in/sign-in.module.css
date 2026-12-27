@@ -19,12 +19,16 @@
 }
 
 .brand {
-  color: var(--lp-accent);
+  color: #fafafa;
   display: inline-block;
-  font-family: var(--font-geist-mono);
-  font-size: 14px;
   margin-bottom: 28px;
   text-decoration: none;
+}
+
+.brandLogo {
+  display: block;
+  height: 26px;
+  width: auto;
 }
 
 .card h1 {

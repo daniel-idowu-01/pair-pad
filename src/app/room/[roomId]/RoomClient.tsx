@@ -38,6 +38,7 @@ import { useViewer } from "./useViewer";
 import { useFlash } from "./useFlash";
 import { REJECTION_CODES, phaseIndicator, roomPhase, type ProviderStatus } from "./roomPhase";
 import { recordRoomVisit } from "@/app/rooms/actions";
+import Logo from "@/app/Logo";
 import { createViewLink, trackEvent, trackSpectatorJoined } from "./actions";
 import styles from "./room.module.css";
 
@@ -587,9 +588,10 @@ export default function RoomClient({ access }: { access: RoomAccess }) {
       )}
       <header className={styles.header}>
         <div className={styles.headerLeft}>
-          <span className={`${styles.title} cursor-pointer`}>
-            <Link href="/">Pair Pad - Code</Link>
-          </span>
+          <Link className={styles.title} href="/">
+            <Logo className={styles.titleLogo} />
+            <Logo variant="symbol" className={styles.titleSymbol} />
+          </Link>
           {isViewOnly && <span className={styles.viewBadge}>Viewing (read-only)</span>}
           <button className={styles.copyButton} onClick={handleCopyLink}>
             {copied ? "Copied!" : roomId ? `Room: ${roomId}` : "Copy this view-only link"}

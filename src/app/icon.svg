@@ -1,8 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
-  <rect width="32" height="32" rx="7" fill="#0a0a0b"/>
-  <g fill="none" stroke="#34d399" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M10.5 10.5 5.5 16l5 5.5"/>
-    <path d="M18 8.5l-4 15"/>
-    <path d="M21.5 10.5l5 5.5-5 5.5"/>
-  </g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="32" height="32" role="img" aria-label="PairPad favicon"><rect width="16" height="16" rx="3.5" fill="#0A0A0B"/><path fill="#34D399" d="M6 4H12V6H6A1 1 0 0 0 5 7V9A1 1 0 0 0 6 10H12V12H5V13.5A.5 .5 0 0 1 4.5 14H3.5A.5 .5 0 0 1 3 13.5V7A3 3 0 0 1 6 4Z"/><path fill="#FBBF24" d="M11.5 2H12.5A.5 .5 0 0 1 13 2.5V11.5A.5 .5 0 0 1 12.5 12H11V2.5A.5 .5 0 0 1 11.5 2Z"/></svg>
