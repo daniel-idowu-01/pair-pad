@@ -22,9 +22,22 @@
 }
 
 .title {
-  font-size: 1rem;
-  font-weight: 600;
-  white-space: nowrap;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  color: var(--foreground);
+}
+
+.titleLogo {
+  display: block;
+  height: 22px;
+  width: auto;
+}
+
+.titleSymbol {
+  display: none;
+  height: 22px;
+  width: 22px;
 }
 
 .copyButton {
@@ -598,8 +611,12 @@
     row-gap: 0.4rem;
   }
 
-  .title {
+  .titleLogo {
     display: none;
+  }
+
+  .titleSymbol {
+    display: block;
   }
 
   .copyButton {

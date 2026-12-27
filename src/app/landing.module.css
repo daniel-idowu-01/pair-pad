@@ -92,17 +92,19 @@
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
-  font-size: 16px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  color: var(--fg);
 }
 
-.brandDot {
-  width: 9px;
-  height: 9px;
-  border-radius: 3px;
-  background: var(--accent);
+.brandLogo {
+  display: block;
+  height: 26px;
+  width: auto;
+}
+
+.footerLogo {
+  display: block;
+  height: 18px;
+  width: auto;
 }
 
 .nav {
@@ -467,6 +469,7 @@
   justify-content: space-between;
   max-width: 1080px;
   margin: 0 auto;
+  align-items: center;
   padding: 24px;
   border-top: 1px solid var(--line);
   font-size: 13px;
